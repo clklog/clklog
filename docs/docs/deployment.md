@@ -3,14 +3,16 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.4.1    |
-| **版本发布时间** | 2026-11-02 |
+| **代码版本号**   | v1.5.0    |
+| **版本发布时间** | 2026-11-30 |
 
 # 应用部署
 
 ## 1.准备 linux 服务器
 
 以下配置以 `YOUR_DOMAIN` 指代您使用的域名或ip。
+
+> ⚠️ **v1.5.0 起后端各服务（init / manage / api / receiver / processing）运行在 JDK 17 上**，请先按《环境准备说明》安装 JDK 17 与 Flink 1.19.3（含 JDK 17 模块开放配置），并使用 JDK 17 编译后端模块。新增了公共模块 `clklog-core`，编译时需先 `mvn install` 该模块再编译其余服务。
 
 ## 2.数据库初始化
 
@@ -469,10 +471,12 @@ ClkLog数据处理服务，依托flink，消费kafka数据并存入clickhouse。
     ```
     cd /usr/local/services/clklog-processing
 
-   /usr/local/services/flink-1.14.6/bin/flink run [-s file: /usr/local/services/clklog-processing/checkpoints/41f3b324752da77ed7821033d45d1d2f/chk-2737882] -c com.zcunsoft.clklog.analysis.entry.JieXiJson /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
+   /usr/local/services/flink-1.19.3/bin/flink run [-s file: /usr/local/services/clklog-processing/checkpoints/41f3b324752da77ed7821033d45d1d2f/chk-2737882] -c com.zcunsoft.clklog.analysis.entry.JieXiJson /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
     ```
 
     其中 `-s` 参数为`checkpoint`位置。对于中断后再执行的任务，需要指定该参数，如不指定则从头开始消费`kafka`消息。
+
+    > ⚠️ **v1.5.0 说明**：processing 基于 Flink 1.19.3 + JDK 17，提交作业前必须按《环境准备说明》在 Flink 配置（`conf/config.yaml`）中配置 `env.java.opts.all` 的 `--add-opens` 与 `classloader.check-leaked-classloader: false`，否则作业会因 Kryo 序列化报 `InaccessibleObjectException` 而反复重启。打包产物 `clklog-processing-jar-with-dependencies.jar` 在放入 Flink 前需执行源码中的 `clklog-processing/scripts/flatten_mr_jar.py` 展平 multi-release jar（Flink 子类加载器不解析 MR jar），CI 流程已自动处理，手工部署时请勿省略。
 
 ## 9. nginx 路由配置参考
 

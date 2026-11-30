@@ -3,42 +3,53 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.4.1    |
-| **版本发布时间** | 2026-11-02 |
-| **升级前版本号：** |v1.3.1
- 
+| **代码版本号**   | v1.5.0    |
+| **版本发布时间** | 2026-11-30 |
+| **升级前版本号：** |v1.4.1
+
 
 # 升级说明
 
-v1.4.1 的主要变化是**镜像版本号改为从 `.env` 读取**，另外前端 UI 有优化更新；后端代码与数据库结构均无变更。
+v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 
-> ⚠️ **必读**：升级时必须在你现有的 `.env` 中补一行 `CLKLOG_VER=v1.4.1`。
-> 漏掉会导致镜像 tag 为空（如 `.../clklog/ui:`），启动报 `invalid reference format`。
+- 后端全部模块（api / init / manage / processing / receiver）运行时与编译由 JDK 1.8 升级到 **JDK 17**；
+- 新增公共模块 **clklog-core**（receiver / processing / manage 共用的实体与解析逻辑）；
+- 标准模式 Flink 由 1.16.1 升级到 **1.19.3**（`flink:1.19.3-java17` 镜像）；
+- 服务镜像基础镜像升级为 `eclipse-temurin:17-jre`。
+
+数据接收、解析与统计口径与 v1.4.1 保持一致（已通过历史数据重放对账验证），**数据库结构无变更，无需执行任何建表语句**。
+
+> ⚠️ **必读**：
+> 1. 升级时必须在你现有的 `.env` 中补一行 `CLKLOG_VER=v1.5.0`。漏掉会导致镜像 tag 为空（如 `.../clklog/ui:`），启动报 `invalid reference format`。
+> 2. 必须使用 **v1.5.0 的编排文件**（flink 容器新增了 JDK 17 模块开放配置），只改镜像 tag 不换编排文件会导致 flink 作业反复重启（详见常见问题）。
 
 # 升级内容
 
-## 一、代码仓库模式调整
+## 一、运行时与依赖升级
 
-自2026-11-02日起，代码仓库模式由多个子仓库调整为单一主仓库管理，后续ClkLog维护方式切换至单一主仓库统一管理。
+| 组件 | v1.4.1 | v1.5.0 |
+| --- | --- | --- |
+| 后端运行时/编译 JDK | 1.8 | **17** |
+| Flink | 1.16.1（`flink:1.16-java8` 镜像） | **1.19.3**（`flink:1.19.3-java17` 镜像），flink-connector-kafka 升级为 `3.3.0-1.19` |
+| 服务镜像基础镜像 | `openjdk:8u342-jdk` | **`eclipse-temurin:17-jre`** |
+| clickhouse-jdbc | 0.4.6（http classifier 变体） | 0.4.6 自包含 jar，并显式补充 `httpclient5 5.4.1` / `httpcore5 5.2.5` |
 
-原多个子仓库管理代码的方式移除。原结构版本发布至V1.3.1截至，相关版本说明参考仓库：<https://github.com/clklog/clklog-deploy>
+## 二、代码结构
 
-## 二、Docker 编排文件
+- 新增公共模块 **clklog-core**（`com.zcunsoft:clklog-core:1.0.0`）：receiver 与 processing 之间重复的实体（LogBean / ProjectSetting / Region 等）与解析逻辑（ExtractUtil 等）统一收口，各模块改为依赖该模块。
+- 前端 UI 无代码变更。
 
-两个发布包均为 18 个文件，目录结构一致、无增删。其中 15 个无实质内容变更（6 个完全一致，9 个仅换行符 CRLF→LF 差异），实质变更 3 个：
+## 三、Docker 编排文件
 
 | 文件 | 变更 |
 | --- | --- |
-| `.env` | 新增 `CLKLOG_VER=v1.4.1` |
-| `docker-compose-clklog-simple.yml` | 5 处业务镜像 `:1.3.1` → `:${CLKLOG_VER}`；gateway `nginx:1.29-alpine` → `nginx:1.23` |
-| `docker-compose-clklog-full.yml` | 7 处业务镜像 `:1.3.1` → `:${CLKLOG_VER}` |
+| `.env` | `CLKLOG_VER` 更新为 `v1.5.0` |
+| `docker-compose-clklog-full.yml` | flink 容器 `FLINK_PROPERTIES` 新增 `classloader.check-leaked-classloader: false` 与 `env.java.opts.all`（`--add-opens=java.base/{util,lang,io,net,nio,lang.invoke,time,util.concurrent.atomic}=ALL-UNNAMED`），**标准模式必须使用新版编排文件** |
+| `docker-compose-clklog-simple.yml` | 无实质变更（镜像 tag 随 `${CLKLOG_VER}` 更新） |
 
-另有一处配置精简：`clklog-manage` 不再注入 `SPRING_SECURITY_USER_NAME` / `SPRING_SECURITY_USER_PASSWORD`，其健康检查随之去掉 `-u` 认证参数。该服务本身用 JWT 认证且 `/actuator/**` 已允许匿名访问，移除不影响功能；但 `clklog-api` 的健康检查仍在用这两项，**`.env` 中必须保留**。
+## 四、数据库
 
-## 三、应用变更
-
-- **前端 UI**：登录页改版（含账号获取方式说明更新）；修复默认项目选中异常（缓存项目不在项目列表时回退首项）；退出登录改为只清理项目相关缓存；首页切换项目时增加 loading 提示。
-- **后端与数据库**：5 个后端模块（api / init / manage / processing / receiver）无代码变更；`mysql_clklog.sql` 与 V1.3.1 完全一致，**无需执行任何建表语句**。
+`mysql_clklog.sql` 与 ClickHouse `init.sql` 均无变更，**升级无需执行任何建表语句**。
 
 # 升级步骤
 
@@ -48,7 +59,7 @@ v1.4.1 的主要变化是**镜像版本号改为从 `.env` 读取**，另外前�
 
 ```bash
 cd ..
-tar -czf clklog-compose-1.3.1.bak.tar.gz --exclude='clklog_dc_data' clklog-docker-compose
+tar -czf clklog-compose-1.4.1.bak.tar.gz --exclude='clklog_dc_data' clklog-docker-compose
 cd clklog-docker-compose
 ```
 
@@ -63,7 +74,7 @@ docker compose -f docker-compose-clklog-simple.yml down
 ## 3. 替换编排文件（保留 `.env`）
 
 ```bash
-tar -zxvf clklog-docker-compose-v1.4.1.tar.gz -C /tmp
+tar -zxvf clklog-docker-compose-v1.5.0.tar.gz -C /tmp
 PKG=/tmp/clklog-docker-compose
 
 cp -f  $PKG/docker-compose-clklog-*.yml .
@@ -74,8 +85,8 @@ cp -rf $PKG/clklog_dc_config/. ./clklog_dc_config/     # 注意：不要覆盖 .
 ## 4. 补充版本号（关键）
 
 ```bash
-grep -q '^CLKLOG_VER=' .env || sed -i '/^PROJECT_NAME=/a CLKLOG_VER=v1.4.1' .env
-grep '^CLKLOG_VER=' .env          # 必须输出 CLKLOG_VER=v1.4.1
+sed -i 's/^CLKLOG_VER=.*/CLKLOG_VER=v1.5.0/' .env
+grep '^CLKLOG_VER=' .env          # 必须输出 CLKLOG_VER=v1.5.0
 ```
 
 ## 5. 拉取镜像并启动
@@ -91,23 +102,38 @@ docker compose -f docker-compose-clklog-simple.yml up -d
 docker compose -f docker-compose-clklog-simple.yml config | grep 'image:'
 ```
 
-业务镜像 tag 应全部为 `v1.4.1`；若出现 `.../api:`（tag 为空），说明第 4 步未生效：
+业务镜像 tag 应全部为 `v1.5.0`：
 
 ```
-image: registry.cn-shanghai.aliyuncs.com/clklog/api:v1.4.1
-image: registry.cn-shanghai.aliyuncs.com/clklog/init:v1.4.1
-image: registry.cn-shanghai.aliyuncs.com/clklog/manage:v1.4.1
-image: registry.cn-shanghai.aliyuncs.com/clklog/receiver:v1.4.1
-image: registry.cn-shanghai.aliyuncs.com/clklog/ui:v1.4.1
+image: registry.cn-shanghai.aliyuncs.com/clklog/api:v1.5.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/init:v1.5.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/manage:v1.5.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/receiver:v1.5.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/ui:v1.5.0
 image: registry.cn-shanghai.aliyuncs.com/clklog/nginx:1.23
 ```
 
-再确认容器均为 `Up`、前端可正常登录并切换项目、原有统计数据完整。
+再确认容器均为 `Up`、前端可正常登录并切换项目、原有统计数据完整。标准模式还需确认 flink 后台（`http://YOUR_DOMAIN/flink/#/overview`）中 `clklog-processing` 作业处于 RUNNING 状态。
 
 # 源码部署
 
-后端 5 个模块自 V1.3.1 起无代码提交，无需替换 jar，只需重新部署 UI：
- 
+v1.5.0 后端全部模块均有变更，且新增公共模块 `clklog-core`，需按以下顺序在 **JDK 17** 环境重新编译并部署：
+
+```bash
+mvn -f clklog/clklog-core/pom.xml clean install        # 公共模块先安装
+mvn -f clklog/clklog-receiver/pom.xml clean package
+mvn -f clklog/clklog-processing/pom.xml clean package  # 产物为 jar-with-dependencies
+mvn -f clklog/clklog-api/pom.xml clean package
+mvn -f clklog/clklog-manage/pom.xml clean package
+mvn -f clklog/clklog-init/pom.xml clean package
+```
+
+源码部署要点：
+
+- 各服务运行时需 JDK 17（`java -version` 输出 17）。
+- 标准模式需升级 Flink 至 1.19.3，并按《环境准备说明》在 `conf/config.yaml` 中配置 `env.java.opts.all` 的 `--add-opens` 与 `classloader.check-leaked-classloader: false`。
+- processing 的 `jar-with-dependencies` 放入 Flink 前需执行 `clklog-processing/scripts/flatten_mr_jar.py` 展平 multi-release jar。
+
 # 回滚
 
 在 `clklog-docker-compose` 目录内执行（标准模式换文件名）：
@@ -117,22 +143,29 @@ docker compose -f docker-compose-clklog-simple.yml down
 
 cd ..
 rm -rf clklog-docker-compose
-tar -xzf clklog-compose-1.3.1.bak.tar.gz
+tar -xzf clklog-compose-1.4.1.bak.tar.gz
 
 cd clklog-docker-compose
 docker compose -f docker-compose-clklog-simple.yml up -d
 ```
 
-`clklog_dc_data` 未包含在备份包中，全程保留，回滚后历史数据完整。
+`clklog_dc_data` 未包含在备份包中，全程保留，回滚后历史数据完整（v1.5.0 与 v1.4.1 的数据格式完全一致）。
 
 # 常见问题
 
-**启动报 `invalid reference format`**：`.env` 缺少 `CLKLOG_VER`，见升级步骤第 4 步。
+**启动报 `invalid reference format`**：`.env` 缺少 `CLKLOG_VER=v1.5.0`，见升级步骤第 4 步。
 
-**`docker compose config` 只给 warning 不报错**：同样是缺 `CLKLOG_VER`。它不会失败，所以必须用第 6 步核对镜像 tag。
+**标准模式 flink 作业反复重启，日志报 `InaccessibleObjectException: Unable to make field ... java.util.Arrays$ArrayList.a accessible`**：flink 容器缺少 JDK 17 模块开放配置。使用 v1.5.0 编排文件即可；若为自行维护的编排文件，需在 flink 容器的 `FLINK_PROPERTIES` 中补两行：
 
-**能否直接用新包里的 `.env`**：不能。新包 `.env` 是默认示例值，直接覆盖会导致密码、`TOKEN_SECRET`、`PROCESSING_JOB_ID` 与现有环境不一致。只应在原 `.env` 上增加 `CLKLOG_VER`。
+```
+classloader.check-leaked-classloader: false
+env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED
+```
 
-**是否需要重跑 `mysql_clklog.sql`**：不需要，两版一致。
+**标准模式 flink 作业报 `NoClassDefFoundError`（Apache HttpClient5 相关）**：使用了未展平的 multi-release jar。请使用官方镜像（CI 构建前已自动展平），或手工执行 `flatten_mr_jar.py` 后再打包。
 
-**快速模式 nginx 从 `1.29-alpine` 降到 `1.23`**：网关配置 `gateway/simple/default.conf` 两版一致，功能不受影响，`pull` 拉取新镜像即可；若曾基于 `1.29-alpine` 自定义过镜像需相应调整。
+**能否直接用新包里的 `.env`**：不能。新包 `.env` 是默认示例值，直接覆盖会导致密码、`TOKEN_SECRET` 与现有环境不一致。只应修改原 `.env` 中的 `CLKLOG_VER`。
+
+**是否需要重跑 `mysql_clklog.sql`**：不需要，v1.5.0 与 v1.4.1 的数据库结构完全一致。
+
+**从更早版本（v1.4.1 之前）升级**：请先按 v1.4.1 的升级说明（见 git 历史）完成编排文件与 `.env` 的 `CLKLOG_VER` 机制迁移，再执行本次升级步骤。

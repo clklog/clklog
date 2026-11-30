@@ -3,22 +3,24 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.4.1    |
-| **版本发布时间** | 2026-11-02 |
+| **代码版本号**   | v1.5.0    |
+| **版本发布时间** | 2026-11-30 |
 
 ## 环境准备
 <!-- - Ubuntu SMP -->
 - Linux服务器（本文档以ubuntu为例）
-- JDK 1.8
+- JDK 17
 - Nginx 1.18
 - Redis 7.0.0
 - Zookeeper 3.7.2
 - Kafka 2.12-3.3.1
-- Flink 1.14.6
+- Flink 1.19.3
 - Clickhouse 23.2.1
 - nodejs >= 8.9
 - npm >=3.0.0
 - mysql 8.0
+
+> ⚠️ **v1.5.0 起后端运行与编译均要求 JDK 17**（v1.4.1 及之前为 JDK 1.8）；标准模式的 Flink 升级为 **1.19.3**，并需按本文末尾的 Flink 章节配置 JDK 17 模块开放参数，否则作业无法运行。
 
 ## 初始化步骤参考
 
@@ -28,19 +30,20 @@
 mkdir /usr/local/services
 ```
 
-### Java 1.8 安装参考
+### Java 17 安装参考
 
 1. 安装Java
-    通过apt-get安装jdk8
+    通过apt-get安装jdk17
 
     ```
-    sudo apt-get install openjdk-8-jdk
+    sudo apt-get install openjdk-17-jdk
     ```
 
-    或下载 jdk-8u211-linux-x64.rpm
+    或下载 Amazon Corretto 17（其他 OpenJDK 17 发行版均可）
 
     ```
-    rpm -ivh jdk-8u211-linux-x64.rpm
+    wget https://corretto.aws/downloads/latest/amazon-corretto-17-x64-linux-jdk.rpm
+    rpm -ivh amazon-corretto-17-x64-linux-jdk.rpm
     ```
 
 2. 验证java版本
@@ -48,6 +51,10 @@ mkdir /usr/local/services
     ```
     java -version
     ```
+
+    输出应包含 `openjdk version "17"`。
+
+> 后端源码编译同样需要 JDK 17（Maven 3.6+，各模块 `maven.compiler` 已配置为 17）。
 
 ### nginx 安装参考
 
@@ -229,26 +236,44 @@ systemctl start nginx
 
     不报错正常，如果未启动成功，从`./logs`里查看启动日志
 
-### Flink 1.14.6 安装参考
+### Flink 1.19.3 安装参考
 
 1. 从 Flink官网下载安装包
 
     ```
-    wget https://archive.apache.org/dist/flink/flink-1.14.6/flink-1.14.6-bin-scala_2.12.tgz
+    wget https://archive.apache.org/dist/flink/flink-1.19.3/flink-1.19.3-bin-scala_2.12.tgz
     ```
 
 2. 解压
 
-    将安装包拷贝至`/usr/local/services/`目录，重命名为`flink-1.14.6.tgz`后解压, 解压后进入`Flink`安装目录：
+    将安装包拷贝至`/usr/local/services/`目录，重命名为`flink-1.19.3.tgz`后解压, 解压后进入`Flink`安装目录：
 
     ```
     cd /usr/local/services/
-    mv flink-1.14.6-bin-scala_2.12.tgz flink-1.14.6.tgz
-    tar -xzf flink-1.14.6.tgz
-    cd flink-1.14.6
+    mv flink-1.19.3-bin-scala_2.12.tgz flink-1.19.3.tgz
+    tar -xzf flink-1.19.3.tgz
+    cd flink-1.19.3
     ```
 
-3. 启动
+3. 配置 JDK 17 模块开放（v1.5.0 必需）
+
+    Flink 1.19.3 运行在 JDK 17 上时，作业内部的 Kryo(chill) 序列化需要开放 `java.util` 等模块，
+    否则提交作业后报 `InaccessibleObjectException: Unable to make field ... java.util.Arrays$ArrayList.a accessible`。
+
+    在 Flink 配置文件（`conf/config.yaml`，Flink 1.19 起的默认文件名）中追加：
+
+    ```
+    classloader:
+      check-leaked-classloader: false
+    env:
+      java:
+        opts:
+          all: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED"
+    ```
+
+    注意：`env.java.opts.all` 的值必须整体用双引号包裹（保证参数中的空格生效）；若使用旧版 `conf/flink-conf.yaml` 文件，写成单行属性 `env.java.opts.all: --add-opens=... --add-opens=...`（属性式解析无需引号）。
+
+4. 启动
 
     建议不要使用root启动 , 启动代码参考如下:
 
@@ -256,7 +281,7 @@ systemctl start nginx
     ./bin/start-cluster.sh
     ```
 
-4. 检查
+5. 检查
 
     <http://localhost:8081/>
 

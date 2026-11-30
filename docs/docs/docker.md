@@ -3,8 +3,8 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.4.1    |
-| **版本发布时间** | 2026-11-02 |
+| **代码版本号**   | v1.5.0    |
+| **版本发布时间** | 2026-11-30 |
 
 [TOC]
 
@@ -18,6 +18,8 @@
 
 - docker（建议版本24+）
 - docker compose （建议使用最新的版本2.27.0)
+
+> ⚠️ **v1.5.0 说明**：业务镜像已升级至 JDK 17 运行时（服务镜像基于 `eclipse-temurin:17-jre`），标准模式的 Flink 升级为 **1.19.3**（镜像 `flink:1.19.3-java17`）。新版编排文件的 flink 容器已包含 JDK 17 模块开放（`--add-opens`）与 `classloader.check-leaked-classloader: false` 配置，**升级时必须替换编排文件**，只改镜像 tag 会因缺少该配置导致 flink 作业反复重启。
 
 服务器最低配置要求：
 
@@ -45,19 +47,19 @@
 - github 镜像下载
 
     ```
-   curl -O https://github.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.4.1.tar.gz
+   curl -O https://github.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitee 镜像下载
 
     ```
-   curl -O https://gitee.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.4.1.tar.gz
+   curl -O https://gitee.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitcode 镜像下载
 
     ```
-   curl -O https://gitcode.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.4.1.tar.gz
+   curl -O https://gitcode.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 
@@ -125,13 +127,13 @@
 - github 镜像下载
 
     ```
-   curl -O https://github.com/clklog/clklog-deploy/raw/refs/heads/main/releases/clklog-docker-compose-v1.4.1.tar.gz
+   curl -O https://github.com/clklog/clklog/releases/download/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitee 镜像下载
 
     ```
-   curl -O https://gitee.com/clklog/clklog-deploy/raw/main/releases/clklog-docker-compose-v1.4.1.tar.gz
+   curl -O https://gitee.com/clklog/clklog/releases/download/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 2. 拷贝镜像,并解压镜像文件，参考代码如下：
