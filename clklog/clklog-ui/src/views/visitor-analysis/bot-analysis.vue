@@ -190,38 +190,9 @@
             <el-table-column prop="rateText" label="占比" :sortable="true" align="center" :sort-by="'ipCount'" />
           </el-table>
         </div>
-        <div class="block-main public-hoverItem right chart-card">
-          <div class="block-head">
-            <div class="block-title">AI爬虫 抓取页面数 vs IP数</div>
-            <el-radio-group v-model="aiDisplayMode" size="mini" class="area-mode-switch">
-              <el-radio-button label="bar">条形图</el-radio-button>
-              <el-radio-button label="list">列表</el-radio-button>
-            </el-radio-group>
-          </div>
-          <div v-show="aiDisplayMode === 'bar'" ref="aiChart" class="chart-box" />
-          <el-table
-            v-show="aiDisplayMode === 'list'"
-            :data="aiTableItems"
-            size="small"
-            border
-            height="320"
-            class="area-list-table"
-            :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }"
-          >
-            <el-table-column type="index" label="排序" width="70" align="center" />
-            <el-table-column prop="sourceName" label="AI爬虫" :sortable="true" align="center" />
-            <el-table-column prop="pageCount" label="抓取页面数" :sortable="true" align="center" />
-            <el-table-column prop="ipCount" label="IP数" :sortable="true" align="center" />
-            <el-table-column prop="rateText" label="占比" :sortable="true" align="center" :sort-by="'ipCount'" />
-          </el-table>
-        </div>
-      </div>
-
-      <!-- 引擎抓取页面 / AI爬虫抓取页面 -->
-      <div class="block-line">
         <div class="block-main public-hoverItem left chart-card">
           <div class="block-head">
-            <div class="block-title">引擎抓取页面</div>
+            <div class="block-title">搜索引擎抓取页面</div>
             <div class="table-filters">
               <el-select
                 v-model="engineFilter"
@@ -246,7 +217,7 @@
               </el-input>
             </div>
           </div>
-          <el-table :data="enginePageList" size="small" border style="width: 100%" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onEngineSortChange">
+          <el-table :data="enginePageList" size="small" border style="width: 100%" :class="{ 'empty-full-height': !enginePageList.length }" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onEngineSortChange">
             <el-table-column type="index" label="序号" width="60" align="center" />
             <el-table-column prop="url" label="页面" min-width="200" sortable="custom">
               <template slot-scope="scope">
@@ -292,6 +263,34 @@
             @current-change="fetchEnginePages()"
           />
         </div>
+      </div>
+      <!-- 搜索引擎抓取页面 / AI爬虫抓取页面 -->
+      <div class="block-line">
+        <div class="block-main public-hoverItem right chart-card">
+          <div class="block-head">
+            <div class="block-title">AI爬虫 抓取页面数 vs IP数</div>
+            <el-radio-group v-model="aiDisplayMode" size="mini" class="area-mode-switch">
+              <el-radio-button label="bar">条形图</el-radio-button>
+              <el-radio-button label="list">列表</el-radio-button>
+            </el-radio-group>
+          </div>
+          <div v-show="aiDisplayMode === 'bar'" ref="aiChart" class="chart-box" />
+          <el-table
+            v-show="aiDisplayMode === 'list'"
+            :data="aiTableItems"
+            size="small"
+            border
+            height="320"
+            class="area-list-table"
+            :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }"
+          >
+            <el-table-column type="index" label="排序" width="70" align="center" />
+            <el-table-column prop="sourceName" label="AI爬虫" :sortable="true" align="center" />
+            <el-table-column prop="pageCount" label="抓取页面数" :sortable="true" align="center" />
+            <el-table-column prop="ipCount" label="IP数" :sortable="true" align="center" />
+            <el-table-column prop="rateText" label="占比" :sortable="true" align="center" :sort-by="'ipCount'" />
+          </el-table>
+        </div>
         <div class="block-main public-hoverItem right chart-card">
           <div class="block-head">
             <div class="block-title">AI爬虫抓取页面</div>
@@ -319,7 +318,7 @@
               </el-input>
             </div>
           </div>
-          <el-table :data="aiPageList" size="small" border style="width: 100%" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onAiSortChange">
+          <el-table :data="aiPageList" size="small" border style="width: 100%" :class="{ 'empty-full-height': !aiPageList.length }" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onAiSortChange">
             <el-table-column type="index" label="序号" width="60" align="center" />
             <el-table-column prop="url" label="页面" min-width="200" sortable="custom">
               <template slot-scope="scope">
@@ -451,12 +450,17 @@ import {
   getAiCrawlerPagesApi,
 } from "@/api/trackingapi/bot";
 
+// 饼图可选色值（机器人分类环形图，按分类顺序取色）
+const PIE_COLORS = ["#FFDE84", "#FFF2CE", "#85DEC8", "#C4EBAD", "#80B0EF", "#2C7BE5"];
+// 柱状图可选色值（地域分布/搜索引擎/AI爬虫，多系列按序取色）
+const BAR_COLORS = ["#FEB272", "#FFDE84", "#C4EBAD", "#85DEC8", "#5AB1EF", "#2C7BE5"];
+
 const CATEGORY_COLORS = {
-  search_engine: "#3B7BFF",
-  ai_crawler: "#F5A623",
-  script_crawler: "#2BC3C3",
-  headless_browser: "#55C486",
-  other: "#F2C94C",
+  search_engine: PIE_COLORS[0],
+  ai_crawler: PIE_COLORS[1],
+  script_crawler: PIE_COLORS[2],
+  headless_browser: PIE_COLORS[3],
+  other: PIE_COLORS[4],
 };
 
 const CATEGORY_NAMES = {
@@ -513,9 +517,13 @@ const ENGINE_NAMES = {
 };
 
 // 标签区分色板：按名称稳定散列取色，同名标签颜色固定
+// 数量须不少于两处标签列的最大名字数（搜索引擎 12 个、AI 来源 16 个），避免不同名字被挤成同色
 const TAG_PALETTE = [
   "#3B7BFF", "#F5A623", "#2BC3C3", "#55C486", "#9B59B6", "#E67E22",
   "#F06292", "#4D6BFE", "#10A37F", "#DE5833", "#E0A800", "#6E6E6E",
+  "#5C6BC0", "#00897B", "#8D6E63", "#C0CA33", "#FF7043", "#4527A0",
+  "#00838F", "#AD1457", "#283593", "#B71C1C", "#33691E", "#EF6C00",
+  "#4E342E", "#0277BD", "#7B1FA2", "#546E7A",
 ];
 
 export default {
@@ -904,7 +912,7 @@ export default {
             data: list.map((item) => ({
               name: item.categoryName,
               value: item.ipCount,
-              itemStyle: { color: CATEGORY_COLORS[item.botCategory] || "#909399" },
+              itemStyle: { color: CATEGORY_COLORS[item.botCategory] || PIE_COLORS[5] },
             })),
           },
         ],
@@ -965,14 +973,14 @@ export default {
             name: "机器人IP数",
             type: "bar",
             barMaxWidth: 18,
-            itemStyle: { color: "#F5A623" },
+            itemStyle: { color: BAR_COLORS[0] },
             data: chartItems.map((x) => x.ipCount),
           },
           {
             name: "访问次数",
             type: "bar",
             barMaxWidth: 18,
-            itemStyle: { color: "#3B7BFF" },
+            itemStyle: { color: BAR_COLORS[1] },
             data: chartItems.map((x) => x.visitCount),
           },
         ],
@@ -1028,14 +1036,14 @@ export default {
             name: "抓取页面数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: "#3B7BFF" },
+            itemStyle: { color: BAR_COLORS[0] },
             data: list.map((x) => x.pageCount),
           },
           {
             name: "IP数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: "#8FB6FF" },
+            itemStyle: { color: BAR_COLORS[1] },
             data: list.map((x) => x.ipCount),
           },
         ],
@@ -1100,14 +1108,14 @@ export default {
             name: "抓取页面数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: "#F5A623" },
+            itemStyle: { color: BAR_COLORS[0] },
             data: list.map((x) => x.pageCount),
           },
           {
             name: "IP数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: "#8FB6FF" },
+            itemStyle: { color: BAR_COLORS[1] },
             data: list.map((x) => x.ipCount),
           },
         ],
@@ -1315,6 +1323,10 @@ export default {
     .el-table {
       border-radius: 6px;
       overflow: hidden;
+      // 无数据时保持满页(10行)高度，不要塌缩成一行
+      &.empty-full-height {
+        min-height: 420px;
+      }
     }
   }
   .block-head {

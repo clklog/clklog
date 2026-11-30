@@ -48,6 +48,8 @@ selenium-debug.log
 .idea
 .vscode
 .trae
+.zcode
+.claude
 *.iws
 *.iml
 *.ipr
