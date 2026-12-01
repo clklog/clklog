@@ -90,7 +90,7 @@
               </div>
             </div>
             <div class="bid-list-record">
-              <div class="bid-list-item1 w157"><p>机器人</p></div>
+              <div class="bid-list-item w157"><p>机器人</p></div>
               <div class="bid-list-item w158"><p>{{ botRow.pv || "--" }}</p></div>
               <div class="bid-list-item w158"><p>{{ botRow.visitCount || "--" }}</p></div>
               <div class="bid-list-item w158"><p>{{ botRow.uv || "--" }}</p></div>
@@ -99,7 +99,7 @@
               <div class="bid-list-item w158"><p>{{ formatTimeFun(botRow.avgVisitTime) || "--" }}</p></div>
             </div>
             <div class="bid-list-record">
-              <div class="bid-list-item1 w157"><p>真人</p></div>
+              <div class="bid-list-item w157"><p>真人</p></div>
               <div class="bid-list-item w159"><p>{{ humanRow.pv || "--" }}</p></div>
               <div class="bid-list-item w159"><p>{{ humanRow.visitCount || "--" }}</p></div>
               <div class="bid-list-item w159"><p>{{ humanRow.uv || "--" }}</p></div>
@@ -1257,6 +1257,10 @@ export default {
           align-items: center;
           justify-content: center;
           position: relative;
+          // 问号图标不占布局宽度，标题文字单独居中，与下方数值列对齐
+          .parentPosition {
+            width: 0;
+          }
           .icon-question {
             width: 11.44px;
             height: 11.44px;
@@ -1278,14 +1282,14 @@ export default {
         display: flex;
         margin-bottom: 11px;
         .bid-list-item1 {
-          width: calc(100% / 7);
+          width: 14%;
           height: 30px;
           display: flex;
           align-items: center;
           justify-content: flex-start;
         }
         .bid-list-item {
-          width: calc(100% / 7);
+          width: 14%;
           height: 30px;
           display: flex;
           align-items: center;
