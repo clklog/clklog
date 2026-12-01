@@ -1251,7 +1251,7 @@ export default {
         display: flex;
         margin-bottom: 12px;
         .header-name {
-          width: calc(100% / 7);
+          width: 14%;
           height: 30px;
           display: flex;
           align-items: center;
@@ -1266,10 +1266,11 @@ export default {
             transform: translate(0, -50%);
           }
         }
+
         .w156 {
-          font-size: 13px;
+          font-size: 15px;
           font-weight: 400;
-          line-height: 14px;
+          line-height: 16px;
           color: #4d4d4d;
         }
       }
@@ -1296,12 +1297,12 @@ export default {
           line-height: 14px;
           color: #4d4d4d;
         }
-        // 机器人/真人两行统计数字统一：15px 常规字重 #4d4d4d
+        // 机器人行统计数字：与数据概览页 .w158 一致（粗蓝色）；真人行 .w159 保持常规灰
         .w158 {
-          font-size: 15px;
-          font-weight: 400;
-          color: #4d4d4d;
-          line-height: 16px;
+          font-size: 16px;
+          font-weight: bold;
+          color: #2c7be5;
+          line-height: 17px;
         }
         .w159 {
           font-size: 15px;
