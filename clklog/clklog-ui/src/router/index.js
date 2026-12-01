@@ -78,6 +78,13 @@ export const constantRoutes = [
       },
     ],
   },
+
+];
+
+export const asyncRoutes = [
+  visitorAnalysis,
+  accessAnalysis,
+  userBehavior,
   {
     path: "/botAnalysis",
     component: Layout,
@@ -91,13 +98,6 @@ export const constantRoutes = [
       },
     ],
   },
-
-];
-
-export const asyncRoutes = [
-  visitorAnalysis,
-  accessAnalysis,
-  userBehavior,
   {
     path: "/crashAnalysis",
     component: Layout,

@@ -190,7 +190,7 @@
             <el-table-column prop="rateText" label="占比" :sortable="true" align="center" :sort-by="'ipCount'" />
           </el-table>
         </div>
-        <div class="block-main public-hoverItem left chart-card">
+        <div class="block-main public-hoverItem right chart-card">
           <div class="block-head">
             <div class="block-title">搜索引擎抓取页面</div>
             <div class="table-filters">
@@ -255,8 +255,10 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            class="table-pagination"
-            layout="total, prev, pager, next"
+            class="table-pagination ip-pagination"
+            next-text="下一页"
+            layout="total, prev, pager, next, jumper"
+            :pager-count="5"
             :total="enginePageTotal"
             :page-size="enginePageSize"
             :current-page.sync="enginePageNum"
@@ -266,7 +268,7 @@
       </div>
       <!-- 搜索引擎抓取页面 / AI爬虫抓取页面 -->
       <div class="block-line">
-        <div class="block-main public-hoverItem right chart-card">
+        <div class="block-main public-hoverItem left chart-card">
           <div class="block-head">
             <div class="block-title">AI爬虫分析</div>
             <el-radio-group v-model="aiDisplayMode" size="mini" class="area-mode-switch">
@@ -356,8 +358,10 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            class="table-pagination"
-            layout="total, prev, pager, next"
+            class="table-pagination ip-pagination"
+            next-text="下一页"
+            layout="total, prev, pager, next, jumper"
+            :pager-count="5"
             :total="aiPageTotal"
             :page-size="aiPageSize"
             :current-page.sync="aiPageNum"
@@ -421,11 +425,14 @@
             </el-table-column>
           </el-table>
           <el-pagination
-            class="table-pagination"
-            layout="total, prev, pager, next"
+            class="table-pagination ip-pagination"
+            next-text="下一页"
+            layout="total, sizes, prev, pager, next, jumper"
+            :page-sizes="[10, 20, 30, 40]"
             :total="ipDetailTotal"
             :page-size="ipPageSize"
             :current-page.sync="ipPageNum"
+            @size-change="handleIpSizeChange"
             @current-change="fetchIpDetail()"
           />
         </div>
@@ -450,18 +457,8 @@ import {
   getAiCrawlerPagesApi,
 } from "@/api/trackingapi/bot";
 
-// 饼图可选色值（机器人分类环形图，按分类顺序取色）
-const PIE_COLORS = ["#FFDE84", "#FFF2CE", "#85DEC8", "#C4EBAD", "#80B0EF", "#2C7BE5"];
-// 柱状图可选色值（地域分布/搜索引擎/AI爬虫，多系列按序取色）
-const BAR_COLORS = ["#FEB272", "#FFDE84", "#C4EBAD", "#85DEC8", "#5AB1EF", "#2C7BE5"];
-
-const CATEGORY_COLORS = {
-  search_engine: PIE_COLORS[0],
-  ai_crawler: PIE_COLORS[1],
-  script_crawler: PIE_COLORS[2],
-  headless_browser: PIE_COLORS[3],
-  other: PIE_COLORS[4],
-};
+// 饼图可选色值（机器人分类环形图，按数据顺序依次循环取色）
+const PIE_COLORS = ["#2C7BE5", "#80B0EF", "#C4EBAD", "#85DEC8", "#FFF2CE", "#FFDE84"];
 
 const CATEGORY_NAMES = {
   search_engine: "搜索引擎",
@@ -516,14 +513,9 @@ const ENGINE_NAMES = {
   other: "其他",
 };
 
-// 标签区分色板：按名称稳定散列取色，同名标签颜色固定
-// 数量须不少于两处标签列的最大名字数（搜索引擎 12 个、AI 来源 16 个），避免不同名字被挤成同色
+// 标签背景色板：按名称稳定散列取色，同名标签颜色固定；超过 8 个名字时循环取色
 const TAG_PALETTE = [
-  "#3B7BFF", "#F5A623", "#2BC3C3", "#55C486", "#9B59B6", "#E67E22",
-  "#F06292", "#4D6BFE", "#10A37F", "#DE5833", "#E0A800", "#6E6E6E",
-  "#5C6BC0", "#00897B", "#8D6E63", "#C0CA33", "#FF7043", "#4527A0",
-  "#00838F", "#AD1457", "#283593", "#B71C1C", "#33691E", "#EF6C00",
-  "#4E342E", "#0277BD", "#7B1FA2", "#546E7A",
+  "#2C7BE5", "#5AB1EF", "#85DEC8", "#C4EBAD", "#FFDE84", "#FEB272", "#5DBAF7", "#80B0EF",
 ];
 
 export default {
@@ -601,7 +593,7 @@ export default {
       enginePageList: [],
       enginePageTotal: 0,
       enginePageNum: 1,
-      enginePageSize: 10,
+      enginePageSize: 5,
       engineFilter: "",
       urlKeyword: "",
       engineSortField: "",
@@ -610,7 +602,7 @@ export default {
       aiPageList: [],
       aiPageTotal: 0,
       aiPageNum: 1,
-      aiPageSize: 10,
+      aiPageSize: 5,
       aiSourceFilter: "",
       aiUrlKeyword: "",
       aiSortField: "",
@@ -909,10 +901,10 @@ export default {
             center: ["50%", "46%"],
             avoidLabelOverlap: true,
             label: { formatter: "{b} {d}%", fontSize: 12 },
-            data: list.map((item) => ({
+            data: list.map((item, index) => ({
               name: item.categoryName,
               value: item.ipCount,
-              itemStyle: { color: CATEGORY_COLORS[item.botCategory] || PIE_COLORS[5] },
+              itemStyle: { color: PIE_COLORS[index % PIE_COLORS.length] },
             })),
           },
         ],
@@ -973,14 +965,14 @@ export default {
             name: "机器人IP数",
             type: "bar",
             barMaxWidth: 18,
-            itemStyle: { color: BAR_COLORS[0] },
+            itemStyle: { color: "#85DEC8" },
             data: chartItems.map((x) => x.ipCount),
           },
           {
             name: "访问次数",
             type: "bar",
             barMaxWidth: 18,
-            itemStyle: { color: BAR_COLORS[1] },
+            itemStyle: { color: "#C4EBAD" },
             data: chartItems.map((x) => x.visitCount),
           },
         ],
@@ -1036,14 +1028,14 @@ export default {
             name: "抓取页面数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: BAR_COLORS[0] },
+            itemStyle: { color: "#2C7BE5" },
             data: list.map((x) => x.pageCount),
           },
           {
             name: "IP数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: BAR_COLORS[1] },
+            itemStyle: { color: "#5AB1EF" },
             data: list.map((x) => x.ipCount),
           },
         ],
@@ -1108,14 +1100,14 @@ export default {
             name: "抓取页面数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: BAR_COLORS[0] },
+            itemStyle: { color: "#85DEC8" },
             data: list.map((x) => x.pageCount),
           },
           {
             name: "IP数",
             type: "bar",
             barMaxWidth: 14,
-            itemStyle: { color: BAR_COLORS[1] },
+            itemStyle: { color: "#C4EBAD" },
             data: list.map((x) => x.ipCount),
           },
         ],
@@ -1153,6 +1145,12 @@ export default {
           this.enginePageTotal = res.data.total || 0;
         }
       });
+    },
+    handleIpSizeChange(val) {
+      // 切换每页条数后回到第一页
+      this.ipPageSize = val;
+      this.ipPageNum = 1;
+      this.fetchIpDetail();
     },
     fetchIpDetail(paramsOverride) {
       const params = Object.assign({}, paramsOverride || this.commonParams, {
@@ -1325,7 +1323,7 @@ export default {
       overflow: hidden;
       // 无数据时保持满页(10行)高度，不要塌缩成一行
       &.empty-full-height {
-        min-height: 420px;
+        min-height: 311px;
       }
     }
   }
@@ -1377,6 +1375,17 @@ export default {
   .table-pagination {
     text-align: right;
     padding: 10px 0;
+  }
+  // 机器人IP明细分页：对齐趋势分析底部分页（共n条靠左，右侧每页条数/页码/跳页）
+  .ip-pagination {
+    position: relative;
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+    ::v-deep .el-pagination__total {
+      position: absolute;
+      left: 0;
+    }
   }
 }
 </style>
