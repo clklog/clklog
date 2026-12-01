@@ -167,7 +167,7 @@
       <div class="block-line">
         <div class="block-main public-hoverItem left chart-card">
           <div class="block-head">
-            <div class="block-title">搜索引擎 抓取页面数 vs IP数</div>
+            <div class="block-title">搜索引擎分类</div>
             <el-radio-group v-model="engineDisplayMode" size="mini" class="area-mode-switch">
               <el-radio-button label="bar">条形图</el-radio-button>
               <el-radio-button label="list">列表</el-radio-button>
@@ -268,7 +268,7 @@
       <div class="block-line">
         <div class="block-main public-hoverItem right chart-card">
           <div class="block-head">
-            <div class="block-title">AI爬虫 抓取页面数 vs IP数</div>
+            <div class="block-title">AI爬虫分类</div>
             <el-radio-group v-model="aiDisplayMode" size="mini" class="area-mode-switch">
               <el-radio-button label="bar">条形图</el-radio-button>
               <el-radio-button label="list">列表</el-radio-button>
