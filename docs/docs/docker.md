@@ -47,26 +47,26 @@
 - github 镜像下载
 
     ```
-   curl -O https://github.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
+   curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitee 镜像下载
 
     ```
-   curl -O https://gitee.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
+   curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitcode 镜像下载
 
     ```
-   curl -O https://gitcode.com/clklog/clklog/releases/download/v1.4.1/clklog-docker-compose-v1.5.0.tar.gz
+   curl -L -O https://gitcode.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 
 2. 拷贝镜像,并解压镜像文件，参考代码如下：
 
     ```
-    tar -zxvf clklog-docker-compose.tar.gz
+    tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
     cd clklog-docker-compose 
     ```
 
@@ -127,19 +127,19 @@
 - github 镜像下载
 
     ```
-   curl -O https://github.com/clklog/clklog/releases/download/clklog-docker-compose-v1.5.0.tar.gz
+   curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 - gitee 镜像下载
 
     ```
-   curl -O https://gitee.com/clklog/clklog/releases/download/clklog-docker-compose-v1.5.0.tar.gz
+   curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
     ```
 
 2. 拷贝镜像,并解压镜像文件，参考代码如下：
 
     ```
-    tar -zxvf clklog-docker-compose.tar.gz
+    tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
     cd clklog-docker-compose 
     ```
 <!-- 
