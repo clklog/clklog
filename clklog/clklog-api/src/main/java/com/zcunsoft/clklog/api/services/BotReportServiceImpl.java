@@ -42,6 +42,7 @@ import com.zcunsoft.clklog.api.services.utils.FilterBuildUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -64,6 +65,13 @@ import java.util.Map;
  */
 @Service
 public class BotReportServiceImpl implements IBotReportService {
+
+    /** 分页接口单页条数上限 */
+    private static final int EXPORT_MAX_PAGE_SIZE = 200;
+
+    /** 导出行数上限：超出提示缩短时间范围（clklog-api.export-max-rows，环境变量 CLKLOG_BOT_EXPORT_MAXROWS 可覆盖） */
+    @Value("${clklog-api.export-max-rows:5000}")
+    private int exportMaxRows;
 
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
 
@@ -242,34 +250,23 @@ public class BotReportServiceImpl implements IBotReportService {
         GetBotEnginePageResponse response = new GetBotEnginePageResponse();
         try {
             MapSqlParameterSource paramMap = new MapSqlParameterSource();
-            String where = buildBotWhere(request, paramMap);
+            String where = buildEnginePageWhere(request, paramMap);
+            String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), enginePageSortable(), "total_crawl_count");
 
-            if (StringUtils.isNotBlank(request.getEngine())) {
-                where += " and t.engine = :engine";
-                paramMap.addValue("engine", request.getEngine());
-            }
-            if (StringUtils.isNotBlank(request.getUrlKeyword())) {
-                where += " and t.url like :url_keyword";
-                paramMap.addValue("url_keyword", "%" + request.getUrlKeyword() + "%");
-            }
+            // 分页接口 pageSize 上限 200，防止一次性拉取过大结果集
+            int pageSize = Math.min(Math.max(request.getPageSize(), 1), EXPORT_MAX_PAGE_SIZE);
+            long offset = (long) (Math.max(request.getPageNum(), 1) - 1) * pageSize;
 
             // 按页面路径聚合：一行一个 URL，engines 列收集抓取过该页面的全部搜索引擎，次数为各引擎合计；
             // engine_counts 列输出 "引擎:次数" 对，供 Java 侧按引擎求和得到每个搜索引擎的抓取次数。
             // 注意 sum 别名需与列名 crawl_count 区分，否则 groupArray 内的 crawl_count 会被解析为聚合别名导致 ILLEGAL_AGGREGATION
-            Map<String, String> sortable = new LinkedHashMap<>();
-            sortable.put("crawlCount", "total_crawl_count");
-            sortable.put("lastCrawlTime", "last_crawl_time");
-            sortable.put("url", "url");
-            sortable.put("title", "title");
-            sortable.put("engines", "engines");
-            String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), sortable, "total_crawl_count");
             String listSql = "select url, max(title) title"
                     + ", arrayStringConcat(arrayDistinct(groupArray(engine)), ',') engines"
                     + ", sum(crawl_count) total_crawl_count, max(last_crawl_time) last_crawl_time"
                     + ", arrayStringConcat(groupArray(concat(engine, ':', toString(crawl_count))), ',') engine_counts"
                     + " from bot_engine_page_detail_bydate t FINAL where " + where
                     + " group by url" + orderBy
-                    + " limit " + (long) (request.getPageNum() - 1) * request.getPageSize() + "," + request.getPageSize();
+                    + " limit " + offset + "," + pageSize;
             String countSql = "select count() from (select url"
                     + " from bot_engine_page_detail_bydate t FINAL where " + where
                     + " group by url)";
@@ -338,6 +335,71 @@ public class BotReportServiceImpl implements IBotReportService {
         return result;
     }
 
+    /** 引擎抓取页面：筛选条件（时间/项目/引擎/URL模糊），分页与导出共用. */
+    private String buildEnginePageWhere(GetBotEnginePageRequest request, MapSqlParameterSource paramMap) {
+        String where = buildBotWhere(request, paramMap);
+        if (StringUtils.isNotBlank(request.getEngine())) {
+            where += " and t.engine = :engine";
+            paramMap.addValue("engine", request.getEngine());
+        }
+        if (StringUtils.isNotBlank(request.getUrlKeyword())) {
+            where += " and t.url like :url_keyword";
+            paramMap.addValue("url_keyword", "%" + request.getUrlKeyword() + "%");
+        }
+        return where;
+    }
+
+    /** 引擎抓取页面：可排序列白名单. */
+    private Map<String, String> enginePageSortable() {
+        Map<String, String> sortable = new LinkedHashMap<>();
+        sortable.put("crawlCount", "total_crawl_count");
+        sortable.put("lastCrawlTime", "last_crawl_time");
+        sortable.put("url", "url");
+        sortable.put("title", "title");
+        sortable.put("engines", "engines");
+        return sortable;
+    }
+
+    /** 搜索引擎抓取页面导出行：与分页接口同筛选同排序、不限条数；总量超 5000 拦截. */
+    @Override
+    public List<List<String>> getBotEnginePageExportRows(GetBotEnginePageRequest request) throws Exception {
+        MapSqlParameterSource paramMap = new MapSqlParameterSource();
+        String where = buildEnginePageWhere(request, paramMap);
+        String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), enginePageSortable(), "total_crawl_count");
+        String countSql = "select count() from (select url"
+                + " from bot_engine_page_detail_bydate t FINAL where " + where
+                + " group by url)";
+        Integer total = clickHouseJdbcTemplate.queryForObject(countSql, paramMap, Integer.class);
+        if (total != null && total > exportMaxRows) {
+            throw new Exception("当前时间范围内数据共 " + total + " 条，超过最大下载数 " + exportMaxRows + " 条，请缩短时间范围后重试");
+        }
+        String listSql = "select url, max(title) title"
+                + ", arrayStringConcat(arrayDistinct(groupArray(engine)), ',') engines"
+                + ", sum(crawl_count) total_crawl_count, max(last_crawl_time) last_crawl_time"
+                + " from bot_engine_page_detail_bydate t FINAL where " + where
+                + " group by url" + orderBy;
+        List<List<String>> rows = new ArrayList<>();
+        int index = 1;
+        for (Map<String, Object> row : clickHouseJdbcTemplate.queryForList(listSql, paramMap)) {
+            List<String> engineNames = new ArrayList<>();
+            Object enginesRaw = row.get("engines");
+            if (enginesRaw != null && StringUtils.isNotBlank((String) enginesRaw)) {
+                for (String engine : ((String) enginesRaw).split(",")) {
+                    engineNames.add(BotDicts.engineName(engine.trim()));
+                }
+            }
+            List<String> cells = new ArrayList<>();
+            cells.add(String.valueOf(index++));
+            cells.add(row.get("title") == null ? "" : (String) row.get("title"));
+            cells.add(row.get("url") == null ? "" : (String) row.get("url"));
+            cells.add(String.join("、", engineNames));
+            cells.add(String.valueOf(row.get("total_crawl_count") == null ? 0 : ((Number) row.get("total_crawl_count")).longValue()));
+            cells.add(formatTime(row.get("last_crawl_time")));
+            rows.add(cells);
+        }
+        return rows;
+    }
+
     @Override
     public GetBotIpDetailResponse getBotIpDetail(GetBotIpDetailRequest request) {
         GetBotIpDetailResponse response = new GetBotIpDetailResponse();
@@ -352,6 +414,10 @@ public class BotReportServiceImpl implements IBotReportService {
             if (StringUtils.isNotBlank(request.getIpKeyword())) {
                 where += " and t.client_ip like :ip_keyword";
                 paramMap.addValue("ip_keyword", "%" + request.getIpKeyword() + "%");
+            }
+            if (StringUtils.isNotBlank(request.getHitReason())) {
+                where += " and t.hit_reasons like :hit_reason";
+                paramMap.addValue("hit_reason", "%" + request.getHitReason() + "%");
             }
 
             // 跨天合并到 IP 粒度：地理/分类取字典序最小值（确定性），命中原因取多日并集
@@ -370,54 +436,36 @@ public class BotReportServiceImpl implements IBotReportService {
             sortable.put("botCategory", "bot_category");
             sortable.put("uaOwner", "bot_subcategory");
             String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), sortable, "last_visit_time");
-            // 聚合结果包一层子查询，排序引用外层列（visit_count/pv/visit_time 等）
-            String listSql = "select * from ("
-                    + "select client_ip, min(country) country, min(province) province"
+            // 分页接口 pageSize 上限 200，防止一次性拉取过大结果集
+            int pageSize = Math.min(Math.max(request.getPageSize(), 1), EXPORT_MAX_PAGE_SIZE);
+            long offset = (long) (Math.max(request.getPageNum(), 1) - 1) * pageSize;
+            // 聚合结果包一层子查询，排序/地域筛选引用外层列（与页面展示的地域口径一致）
+            String innerSql = "select client_ip, min(country) country, min(province) province"
                     + ", min(bot_category) bot_category, min(bot_subcategory) bot_subcategory"
                     + ", " + reasonExpr + " hit_reasons"
                     + ", sum(pv) pv, sum(visit_count) visit_count, sum(visit_time) visit_time"
                     + ", max(last_visit_time) last_visit_time"
                     + " from bot_ip_detail_bydate t FINAL where " + where
-                    + " group by client_ip)"
+                    + " group by client_ip";
+            String regionFilter = "";
+            if (StringUtils.isNotBlank(request.getRegion())) {
+                regionFilter = " where concat(country, ' ', province) = :region";
+                paramMap.addValue("region", request.getRegion());
+            }
+            String listSql = "select * from (" + innerSql + ")" + regionFilter
                     + orderBy
-                    + " limit " + (long) (request.getPageNum() - 1) * request.getPageSize() + "," + request.getPageSize();
-            String countSql = "select count() from (select client_ip"
-                    + " from bot_ip_detail_bydate t FINAL where " + where
-                    + " group by client_ip)";
-
+                    + " limit " + offset + "," + pageSize;
+            String countSql = "select count() from (" + innerSql + ")" + regionFilter;
             GetBotIpDetailData data = new GetBotIpDetailData();
+            // 地域下拉选项：当前筛选条件下出现过的 国家+省份 组合
+            String regionSql = "select distinct concat(country, ' ', province)"
+                    + " from bot_ip_detail_bydate t FINAL where " + where
+                    + " order by concat(country, ' ', province)";
+            data.setRegions(clickHouseJdbcTemplate.queryForList(regionSql, paramMap, String.class));
             data.setTotal(clickHouseJdbcTemplate.queryForObject(countSql, paramMap, Integer.class));
             List<BotIpDetailItem> list = new ArrayList<>();
             for (Map<String, Object> row : clickHouseJdbcTemplate.queryForList(listSql, paramMap)) {
-                BotIpDetailItem item = new BotIpDetailItem();
-                item.setIp((String) row.get("client_ip"));
-                item.setCountry((String) row.get("country"));
-                item.setProvince((String) row.get("province"));
-                String category = (String) row.get("bot_category");
-                item.setBotCategory(category);
-                item.setCategoryName(BotDicts.categoryName(category));
-                String uaOwner = (String) row.get("bot_subcategory");
-                item.setUaOwner(uaOwner);
-                // UA归属显示值：搜索引擎/AI爬虫/脚本爬虫子类映射为中文，与引擎抓取页面、AI爬虫抓取页面的名称列保持一致
-                if ("search_engine".equals(category)) {
-                    item.setUaOwnerName(BotDicts.engineName(uaOwner));
-                } else if ("ai_crawler".equals(category)) {
-                    item.setUaOwnerName(BotDicts.aiSourceName(uaOwner));
-                } else if ("script_crawler".equals(category)) {
-                    item.setUaOwnerName(BotDicts.scriptCategoryName(uaOwner));
-                } else {
-                    item.setUaOwnerName(BotDicts.otherSubcategoryName(uaOwner));
-                }
-                item.setHitReasons(BotDicts.reasonNames((String) row.get("hit_reasons")));
-                long pv = row.get("pv") == null ? 0 : ((Number) row.get("pv")).longValue();
-                long visitCount = row.get("visit_count") == null ? 0 : ((Number) row.get("visit_count")).longValue();
-                long visitTime = row.get("visit_time") == null ? 0 : ((Number) row.get("visit_time")).longValue();
-                item.setPv(pv);
-                item.setVisitCount(visitCount);
-                item.setAvgPv(visitCount > 0 ? Float.parseFloat(decimalFormat.get().format(pv * 1.0f / visitCount)) : 0F);
-                item.setAvgVisitTime(visitCount > 0 ? Float.parseFloat(decimalFormat.get().format(visitTime * 1.0f / visitCount)) : 0F);
-                item.setLastVisitTime(formatTime(row.get("last_visit_time")));
-                list.add(item);
+                list.add(ipDetailItem(row));
             }
             data.setList(list);
             response.setData(data);
@@ -427,6 +475,124 @@ public class BotReportServiceImpl implements IBotReportService {
             response.setMsg("操作失败");
         }
         return response;
+    }
+
+    /** IP明细单行：聚合结果行映射为展示项（分页与导出共用）. */
+    private BotIpDetailItem ipDetailItem(Map<String, Object> row) {
+        BotIpDetailItem item = new BotIpDetailItem();
+        item.setIp((String) row.get("client_ip"));
+        item.setCountry((String) row.get("country"));
+        item.setProvince((String) row.get("province"));
+        String category = (String) row.get("bot_category");
+        item.setBotCategory(category);
+        item.setCategoryName(BotDicts.categoryName(category));
+        String uaOwner = (String) row.get("bot_subcategory");
+        item.setUaOwner(uaOwner);
+        // UA归属显示值：搜索引擎/AI爬虫/脚本爬虫子类映射为中文，与引擎抓取页面、AI爬虫抓取页面的名称列保持一致
+        if ("search_engine".equals(category)) {
+            item.setUaOwnerName(BotDicts.engineName(uaOwner));
+        } else if ("ai_crawler".equals(category)) {
+            item.setUaOwnerName(BotDicts.aiSourceName(uaOwner));
+        } else if ("script_crawler".equals(category)) {
+            item.setUaOwnerName(BotDicts.scriptCategoryName(uaOwner));
+        } else {
+            item.setUaOwnerName(BotDicts.otherSubcategoryName(uaOwner));
+        }
+        item.setHitReasons(BotDicts.reasonNames((String) row.get("hit_reasons")));
+        long pv = row.get("pv") == null ? 0 : ((Number) row.get("pv")).longValue();
+        long visitCount = row.get("visit_count") == null ? 0 : ((Number) row.get("visit_count")).longValue();
+        long visitTime = row.get("visit_time") == null ? 0 : ((Number) row.get("visit_time")).longValue();
+        item.setPv(pv);
+        item.setVisitCount(visitCount);
+        item.setAvgPv(visitCount > 0 ? Float.parseFloat(decimalFormat.get().format(pv * 1.0f / visitCount)) : 0F);
+        item.setAvgVisitTime(visitCount > 0 ? Float.parseFloat(decimalFormat.get().format(visitTime * 1.0f / visitCount)) : 0F);
+        item.setLastVisitTime(formatTime(row.get("last_visit_time")));
+        return item;
+    }
+
+    /** 平均访问时长展示：分:秒（与前端 formatDuration 一致）. */
+    private String formatDurationText(Number seconds) {
+        if (seconds == null || seconds.floatValue() <= 0) {
+            return "--";
+        }
+        long total = Math.round(seconds.floatValue());
+        long m = total / 60;
+        long s = total % 60;
+        return (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+    }
+
+    /** 机器人IP明细导出行：与分页接口同筛选同排序；总量超 5000 拦截. */
+    @Override
+    public List<List<String>> getBotIpDetailExportRows(GetBotIpDetailRequest request) throws Exception {
+        MapSqlParameterSource paramMap = new MapSqlParameterSource();
+        String where = buildBotWhere(request, paramMap);
+        if (StringUtils.isNotBlank(request.getBotCategory())) {
+            where += " and t.bot_category = :bot_category";
+            paramMap.addValue("bot_category", request.getBotCategory());
+        }
+        if (StringUtils.isNotBlank(request.getIpKeyword())) {
+            where += " and t.client_ip like :ip_keyword";
+            paramMap.addValue("ip_keyword", "%" + request.getIpKeyword() + "%");
+        }
+        if (StringUtils.isNotBlank(request.getHitReason())) {
+            where += " and t.hit_reasons like :hit_reason";
+            paramMap.addValue("hit_reason", "%" + request.getHitReason() + "%");
+        }
+        String reasonExpr = "arrayStringConcat(arrayDistinct(arrayFilter(x -> x != ''"
+                + ", arrayFlatten(groupArray(splitByChar(',', hit_reasons))))), ',')";
+        String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), ipDetailSortable(), "last_visit_time");
+        String innerSql = "select client_ip, min(country) country, min(province) province"
+                + ", min(bot_category) bot_category, min(bot_subcategory) bot_subcategory"
+                + ", " + reasonExpr + " hit_reasons"
+                + ", sum(pv) pv, sum(visit_count) visit_count, sum(visit_time) visit_time"
+                + ", max(last_visit_time) last_visit_time"
+                + " from bot_ip_detail_bydate t FINAL where " + where
+                + " group by client_ip";
+        String regionFilter = "";
+        if (StringUtils.isNotBlank(request.getRegion())) {
+            regionFilter = " where concat(country, ' ', province) = :region";
+            paramMap.addValue("region", request.getRegion());
+        }
+        String countSql = "select count() from (" + innerSql + ")" + regionFilter;
+        Integer total = clickHouseJdbcTemplate.queryForObject(countSql, paramMap, Integer.class);
+        if (total != null && total > exportMaxRows) {
+            throw new Exception("当前时间范围内数据共 " + total + " 条，超过最大下载数 " + exportMaxRows + " 条，请缩短时间范围后重试");
+        }
+        String listSql = "select * from (" + innerSql + ")" + regionFilter + orderBy;
+        List<List<String>> rows = new ArrayList<>();
+        int index = 1;
+        for (Map<String, Object> row : clickHouseJdbcTemplate.queryForList(listSql, paramMap)) {
+            BotIpDetailItem item = ipDetailItem(row);
+            List<String> cells = new ArrayList<>();
+            cells.add(String.valueOf(index++));
+            cells.add(item.getIp());
+            cells.add((item.getCountry() == null ? "" : item.getCountry()) + " " + (item.getProvince() == null ? "" : item.getProvince()));
+            cells.add(item.getCategoryName() == null ? "" : item.getCategoryName());
+            cells.add(item.getUaOwnerName() == null ? "" : item.getUaOwnerName());
+            cells.add(item.getHitReasons() == null ? "" : item.getHitReasons());
+            cells.add(String.valueOf(item.getPv()));
+            cells.add(String.valueOf(item.getVisitCount()));
+            cells.add(String.valueOf(item.getAvgPv()));
+            cells.add(formatDurationText(item.getAvgVisitTime()));
+            cells.add(item.getLastVisitTime() == null ? "" : item.getLastVisitTime());
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    /** 机器人IP明细：可排序列白名单. */
+    private Map<String, String> ipDetailSortable() {
+        Map<String, String> sortable = new LinkedHashMap<>();
+        sortable.put("pv", "pv");
+        sortable.put("visitCount", "visit_count");
+        sortable.put("avgPv", "if(visit_count = 0, 0, pv / visit_count)");
+        sortable.put("avgVisitTime", "if(visit_count = 0, 0, visit_time / visit_count)");
+        sortable.put("lastVisitTime", "last_visit_time");
+        sortable.put("ip", "client_ip");
+        sortable.put("region", "concat(country, ' ', province)");
+        sortable.put("botCategory", "bot_category");
+        sortable.put("uaOwner", "bot_subcategory");
+        return sortable;
     }
 
     /** 构建机器人聚合表的公共过滤：统计日期范围 + 项目. */
@@ -532,34 +698,23 @@ public class BotReportServiceImpl implements IBotReportService {
         GetAiCrawlerPageResponse response = new GetAiCrawlerPageResponse();
         try {
             MapSqlParameterSource paramMap = new MapSqlParameterSource();
-            String where = buildBotWhere(request, paramMap);
+            String where = buildAiPageWhere(request, paramMap);
+            String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), aiPageSortable(), "total_crawl_count");
 
-            if (StringUtils.isNotBlank(request.getSource())) {
-                where += " and t.source = :source";
-                paramMap.addValue("source", request.getSource());
-            }
-            if (StringUtils.isNotBlank(request.getUrlKeyword())) {
-                where += " and t.url like :url_keyword";
-                paramMap.addValue("url_keyword", "%" + request.getUrlKeyword() + "%");
-            }
+            // 分页接口 pageSize 上限 200，防止一次性拉取过大结果集
+            int pageSize = Math.min(Math.max(request.getPageSize(), 1), EXPORT_MAX_PAGE_SIZE);
+            long offset = (long) (Math.max(request.getPageNum(), 1) - 1) * pageSize;
 
             // 按页面路径聚合：一行一个 URL，sources 列收集抓取过该页面的全部AI爬虫，次数为各爬虫合计；
             // source_counts 列输出 "爬虫:次数" 对，供 Java 侧按爬虫求和得到每个AI爬虫的抓取次数。
             // sum 别名用 total_crawl_count 与列名区分，避免 groupArray 内 crawl_count 被解析为聚合别名
-            Map<String, String> sortable = new LinkedHashMap<>();
-            sortable.put("crawlCount", "total_crawl_count");
-            sortable.put("lastCrawlTime", "last_crawl_time");
-            sortable.put("url", "url");
-            sortable.put("title", "title");
-            sortable.put("sources", "sources");
-            String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), sortable, "total_crawl_count");
             String listSql = "select url, max(title) title"
                     + ", arrayStringConcat(arrayDistinct(groupArray(source)), ',') sources"
                     + ", sum(crawl_count) total_crawl_count, max(last_crawl_time) last_crawl_time"
                     + ", arrayStringConcat(groupArray(concat(source, ':', toString(crawl_count))), ',') source_counts"
                     + " from bot_ai_page_detail_bydate t FINAL where " + where
                     + " group by url" + orderBy
-                    + " limit " + (long) (request.getPageNum() - 1) * request.getPageSize() + "," + request.getPageSize();
+                    + " limit " + offset + "," + pageSize;
             String countSql = "select count() from (select url"
                     + " from bot_ai_page_detail_bydate t FINAL where " + where
                     + " group by url)";
@@ -592,6 +747,71 @@ public class BotReportServiceImpl implements IBotReportService {
             response.setMsg("操作失败");
         }
         return response;
+    }
+
+    /** AI爬虫抓取页面：筛选条件（时间/项目/AI爬虫/URL模糊），分页与导出共用. */
+    private String buildAiPageWhere(GetAiCrawlerPageRequest request, MapSqlParameterSource paramMap) {
+        String where = buildBotWhere(request, paramMap);
+        if (StringUtils.isNotBlank(request.getSource())) {
+            where += " and t.source = :source";
+            paramMap.addValue("source", request.getSource());
+        }
+        if (StringUtils.isNotBlank(request.getUrlKeyword())) {
+            where += " and t.url like :url_keyword";
+            paramMap.addValue("url_keyword", "%" + request.getUrlKeyword() + "%");
+        }
+        return where;
+    }
+
+    /** AI爬虫抓取页面：可排序列白名单. */
+    private Map<String, String> aiPageSortable() {
+        Map<String, String> sortable = new LinkedHashMap<>();
+        sortable.put("crawlCount", "total_crawl_count");
+        sortable.put("lastCrawlTime", "last_crawl_time");
+        sortable.put("url", "url");
+        sortable.put("title", "title");
+        sortable.put("sources", "sources");
+        return sortable;
+    }
+
+    /** AI爬虫抓取页面导出行：与分页接口同筛选同排序、不限条数；总量超 5000 拦截. */
+    @Override
+    public List<List<String>> getAiCrawlerPageExportRows(GetAiCrawlerPageRequest request) throws Exception {
+        MapSqlParameterSource paramMap = new MapSqlParameterSource();
+        String where = buildAiPageWhere(request, paramMap);
+        String orderBy = buildBotOrderBy(request.getSortField(), request.getSortOrder(), aiPageSortable(), "total_crawl_count");
+        String countSql = "select count() from (select url"
+                + " from bot_ai_page_detail_bydate t FINAL where " + where
+                + " group by url)";
+        Integer total = clickHouseJdbcTemplate.queryForObject(countSql, paramMap, Integer.class);
+        if (total != null && total > exportMaxRows) {
+            throw new Exception("当前时间范围内数据共 " + total + " 条，超过最大下载数 " + exportMaxRows + " 条，请缩短时间范围后重试");
+        }
+        String listSql = "select url, max(title) title"
+                + ", arrayStringConcat(arrayDistinct(groupArray(source)), ',') sources"
+                + ", sum(crawl_count) total_crawl_count, max(last_crawl_time) last_crawl_time"
+                + " from bot_ai_page_detail_bydate t FINAL where " + where
+                + " group by url" + orderBy;
+        List<List<String>> rows = new ArrayList<>();
+        int index = 1;
+        for (Map<String, Object> row : clickHouseJdbcTemplate.queryForList(listSql, paramMap)) {
+            List<String> sourceNames = new ArrayList<>();
+            Object sourcesRaw = row.get("sources");
+            if (sourcesRaw != null && StringUtils.isNotBlank((String) sourcesRaw)) {
+                for (String source : ((String) sourcesRaw).split(",")) {
+                    sourceNames.add(BotDicts.aiSourceName(source.trim()));
+                }
+            }
+            List<String> cells = new ArrayList<>();
+            cells.add(String.valueOf(index++));
+            cells.add(row.get("title") == null ? "" : (String) row.get("title"));
+            cells.add(row.get("url") == null ? "" : (String) row.get("url"));
+            cells.add(String.join("、", sourceNames));
+            cells.add(String.valueOf(row.get("total_crawl_count") == null ? 0 : ((Number) row.get("total_crawl_count")).longValue()));
+            cells.add(formatTime(row.get("last_crawl_time")));
+            rows.add(cells);
+        }
+        return rows;
     }
 
     /**

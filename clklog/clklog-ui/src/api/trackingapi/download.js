@@ -91,3 +91,30 @@ export function exportVisitorListApi(params) {
     responseType: "blob",
   });
 }
+// 搜索引擎抓取页面
+export function exportEnginePageDetailApi(params) {
+  return request({
+    url: "/download/exportEnginePageDetail",
+    method: "post",
+    data: params,
+    responseType: "blob",
+  });
+}
+// AI爬虫抓取页面
+export function exportAiPageDetailApi(params) {
+  return request({
+    url: "/download/exportAiPageDetail",
+    method: "post",
+    data: params,
+    responseType: "blob",
+  });
+}
+// 机器人IP明细
+export function exportBotIpDetailApi(params) {
+  return request({
+    url: "/download/exportBotIpDetail",
+    method: "post",
+    data: params,
+    responseType: "blob",
+  });
+}

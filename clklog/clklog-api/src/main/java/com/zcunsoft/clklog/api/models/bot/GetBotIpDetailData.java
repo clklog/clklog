@@ -15,4 +15,7 @@ public class GetBotIpDetailData {
 
     @Schema(description = "当前页数据")
     private List<BotIpDetailItem> list = new ArrayList<>();
+
+    @Schema(description = "地域下拉选项（当前时间范围内的 国家 省份 组合）")
+    private List<String> regions = new ArrayList<>();
 }

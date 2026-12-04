@@ -20,6 +20,12 @@ public class GetBotIpDetailRequest extends BaseSummaryRequest {
     @Schema(description = "机器人IP模糊搜索（空=不过滤）", example = "220.181")
     private String ipKeyword;
 
+    @Schema(description = "地域筛选（国家 省份）", example = "中国 广东省")
+    private String region;
+
+    @Schema(description = "命中原因筛选（bot_reason 键）", example = "ua_ai_crawler")
+    private String hitReason;
+
     @Schema(description = "排序字段（pv/visitCount/avgPv/avgVisitTime/lastVisitTime，空=默认按浏览量）", example = "pv")
     private String sortField;
 

@@ -57,6 +57,8 @@ clklog-common:
   access-control-allow-origin-patterns: "*"
 clklog-api:
   project-name: clklogapp
+  # 抓取页面清单单次导出行数上限（compose/.env 里的 EXPORT_MAX_ROWS 经环境变量覆盖）
+  export-max-rows: ${CLKLOG_BOT_EXPORT_MAXROWS:5000}
   lib-type-map:
     all: all,全部
     android: Android,安卓

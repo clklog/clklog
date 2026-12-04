@@ -215,6 +215,9 @@
               >
                 <el-button slot="append" icon="el-icon-search" @click="enginePageNum = 1; fetchEnginePages()" />
               </el-input>
+              <div class="btnEvent" @click="exportEnginePages">
+                <i class="el-icon-download" style="padding-right: 3px; font-size: 14px"></i>下载
+              </div>
             </div>
           </div>
           <el-table :data="enginePageList" size="small" border style="width: 100%" :class="{ 'empty-full-height': !enginePageList.length }" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onEngineSortChange">
@@ -318,6 +321,9 @@
               >
                 <el-button slot="append" icon="el-icon-search" @click="aiPageNum = 1; fetchAiPages()" />
               </el-input>
+              <div class="btnEvent" @click="exportAiPages">
+                <i class="el-icon-download" style="padding-right: 3px; font-size: 14px"></i>下载
+              </div>
             </div>
           </div>
           <el-table :data="aiPageList" size="small" border style="width: 100%" :class="{ 'empty-full-height': !aiPageList.length }" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'crawlCount', order: 'descending' }" @sort-change="onAiSortChange">
@@ -378,14 +384,37 @@
             <div class="table-filters">
               <el-select
                 v-model="categoryFilter"
-                placeholder="分类 全部"
+                placeholder="全部分类"
                 size="small"
                 clearable
                 class="filter-select"
                 @change="ipPageNum = 1; fetchIpDetail()"
               >
-                <el-option label="全部" value="" />
+                <el-option label="全部分类" value="" />
                 <el-option v-for="item in categoryOptions" :key="item.botCategory" :label="item.categoryName" :value="item.botCategory" />
+              </el-select>
+              <el-select
+                v-model="regionFilter"
+                placeholder="全部地域"
+                size="small"
+                clearable
+                filterable
+                class="filter-select"
+                @change="ipPageNum = 1; fetchIpDetail()"
+              >
+                <el-option label="全部地域" value="" />
+                <el-option v-for="item in ipRegions" :key="item" :label="item" :value="item" />
+              </el-select>
+              <el-select
+                v-model="hitReasonFilter"
+                placeholder="全部命中原因"
+                size="small"
+                clearable
+                class="filter-select"
+                @change="ipPageNum = 1; fetchIpDetail()"
+              >
+                <el-option label="全部命中原因" value="" />
+                <el-option v-for="item in reasonOptions" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
               <el-input
                 v-model="ipKeyword"
@@ -397,6 +426,9 @@
               >
                 <el-button slot="append" icon="el-icon-search" @click="ipPageNum = 1; fetchIpDetail()" />
               </el-input>
+              <div class="btnEvent" @click="exportBotIpDetail">
+                <i class="el-icon-download" style="padding-right: 3px; font-size: 14px"></i>下载
+              </div>
             </div>
           </div>
           <el-table :data="ipDetailList" size="small" border style="width: 100%" :header-cell-style="{ textAlign: 'center', background: '#f7fafe' }" :default-sort="{ prop: 'lastVisitTime', order: 'descending' }" @sort-change="onIpSortChange">
@@ -456,6 +488,8 @@ import {
   getAiCrawlerSummaryApi,
   getAiCrawlerPagesApi,
 } from "@/api/trackingapi/bot";
+import { exportEnginePageDetailApi, exportAiPageDetailApi, exportBotIpDetailApi } from "@/api/trackingapi/download";
+import { blobDownloads } from "@/utils/localDownloadUtil";
 
 // 饼图可选色值（机器人分类环形图，按数据顺序依次循环取色）
 const PIE_COLORS = ["#2C7BE5", "#80B0EF", "#C4EBAD", "#85DEC8", "#FFF2CE", "#FFDE84"];
@@ -516,6 +550,18 @@ const ENGINE_NAMES = {
 // 标签背景色板：按名称稳定散列取色，同名标签颜色固定；超过 8 个名字时循环取色
 const TAG_PALETTE = [
   "#2C7BE5", "#5AB1EF", "#85DEC8", "#C4EBAD", "#FFDE84", "#FEB272", "#5DBAF7", "#80B0EF",
+];
+
+// 命中原因筛选选项：键与后端 BotDicts.REASON_NAMES 一致
+const REASON_OPTIONS = [
+  { value: "ua_ai_crawler", label: "AI爬虫UA" },
+  { value: "search_engine_ua", label: "搜索引擎UA" },
+  { value: "ua_script", label: "脚本特征" },
+  { value: "ua_headless", label: "无头浏览器" },
+  { value: "ua_blacklist", label: "浏览器黑名单" },
+  { value: "ua_device_class", label: "机器人设备特征" },
+  { value: "ua_agent_class", label: "机器人UA特征" },
+  { value: "ua_attack_payload", label: "攻击载荷" },
 ];
 
 export default {
@@ -614,6 +660,9 @@ export default {
       ipPageSize: 10,
       categoryFilter: "",
       ipKeyword: "",
+      regionFilter: "",
+      hitReasonFilter: "",
+      ipRegions: [],
       ipSortField: "",
       ipSortOrder: "desc",
       charts: {},
@@ -635,6 +684,10 @@ export default {
       // bot 聚合表按天统计，时间边界不做周/月扩展
       params.timeType = "day";
       return params;
+    },
+    // 命中原因下拉选项
+    reasonOptions() {
+      return REASON_OPTIONS;
     },
     engineOptions() {
       return this.engineSummaryList.map((item) => ({
@@ -1005,9 +1058,6 @@ export default {
           formatter: (params) => {
             const item = this.engineSummaryList[params[0].dataIndex] || {};
             let html = item.engineName;
-            if (item.pattern) {
-              html += "<br/>判断规则: " + item.pattern;
-            }
             params.forEach((p) => {
               html += "<br/>" + p.marker + p.seriesName + ": " + p.value;
             });
@@ -1077,9 +1127,6 @@ export default {
           formatter: (params) => {
             const item = this.aiSummaryList[params[0].dataIndex] || {};
             let html = item.sourceName;
-            if (item.pattern) {
-              html += "<br/>判断规则: " + item.pattern;
-            }
             params.forEach((p) => {
               html += "<br/>" + p.marker + p.seriesName + ": " + p.value;
             });
@@ -1146,6 +1193,58 @@ export default {
         }
       });
     },
+    // 导出抓取页面清单：走后端下载接口（xlsx），数据超过 5000 条时后端拦截并返回错误提示
+    exportEnginePages() {
+      const params = Object.assign({}, this.commonParams, {
+        engine: this.engineFilter || "",
+        urlKeyword: this.urlKeyword || "",
+        sortField: this.engineSortField || "",
+        sortOrder: this.engineSortOrder || "desc",
+      });
+      exportEnginePageDetailApi(params).then((res) => {
+        this.handleExportResponse(res, "搜索引擎抓取页面");
+      });
+    },
+    exportAiPages() {
+      const params = Object.assign({}, this.commonParams, {
+        source: this.aiSourceFilter || "",
+        urlKeyword: this.aiUrlKeyword || "",
+        sortField: this.aiSortField || "",
+        sortOrder: this.aiSortOrder || "desc",
+      });
+      exportAiPageDetailApi(params).then((res) => {
+        this.handleExportResponse(res, "AI爬虫抓取页面");
+      });
+    },
+    exportBotIpDetail() {
+      const params = Object.assign({}, this.commonParams, {
+        botCategory: this.categoryFilter || "",
+        region: this.regionFilter || "",
+        hitReason: this.hitReasonFilter || "",
+        ipKeyword: this.ipKeyword || "",
+        sortField: this.ipSortField || "",
+        sortOrder: this.ipSortOrder || "desc",
+      });
+      exportBotIpDetailApi(params).then((res) => {
+        this.handleExportResponse(res, "机器人IP明细");
+      });
+    },
+    handleExportResponse(res, namePrefix) {
+      // 后端拦截（数据超 5000 条等）返回 JSON 错误，与文件 blob 区分处理
+      if (res.data && res.data.type && res.data.type.includes("json")) {
+        res.data.text().then((t) => {
+          let msg = "导出失败";
+          try {
+            msg = JSON.parse(t).msg || msg;
+          } catch (e) {
+            // 保留默认提示
+          }
+          this.$message.error(msg);
+        });
+        return;
+      }
+      blobDownloads(res.data, namePrefix + "_" + (this.dateRange[0] || "") + "_" + (this.dateRange[1] || "") + ".xlsx");
+    },
     handleIpSizeChange(val) {
       // 切换每页条数后回到第一页
       this.ipPageSize = val;
@@ -1157,6 +1256,8 @@ export default {
         pageNum: this.ipPageNum,
         pageSize: this.ipPageSize,
         botCategory: this.categoryFilter || "",
+        region: this.regionFilter || "",
+        hitReason: this.hitReasonFilter || "",
         ipKeyword: this.ipKeyword || "",
         sortField: this.ipSortField || "",
         sortOrder: this.ipSortOrder || "desc",
@@ -1165,6 +1266,7 @@ export default {
         if (res.code == 200 && res.data) {
           this.ipDetailList = res.data.list || [];
           this.ipDetailTotal = res.data.total || 0;
+          this.ipRegions = res.data.regions || [];
         }
       });
     },
@@ -1343,6 +1445,19 @@ export default {
       }
       .filter-input {
         width: 240px;
+      }
+      // 下载按钮：样式对齐趋势分析页（filterBar .btnEvent），高度与搜索框(small)一致
+      .btnEvent {
+        cursor: pointer;
+        width: 65px;
+        height: 32px;
+        color: #194580;
+        border: 1px solid #d8e2ef;
+        border-radius: 4px;
+        font-size: 12px;
+        line-height: 32px;
+        text-align: center;
+        margin-left: 8px;
       }
     }
     .area-mode-switch {

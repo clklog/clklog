@@ -17,6 +17,8 @@ import com.zcunsoft.clklog.api.models.bot.GetAiCrawlerSummaryRequest;
 import com.zcunsoft.clklog.api.models.bot.GetAiCrawlerSummaryResponse;
 import com.zcunsoft.clklog.api.models.bot.GetBotOverviewResponse;
 
+import java.util.List;
+
 /**
  * 机器人统计分析服务.
  */
@@ -45,4 +47,13 @@ public interface IBotReportService {
 
     /** AI爬虫抓取页面明细：分页 + AI爬虫筛选 + URL模糊搜索. */
     GetAiCrawlerPageResponse getAiCrawlerPages(GetAiCrawlerPageRequest request);
+
+    /** 搜索引擎抓取页面导出行：与分页接口同筛选同排序，服务端校验最多 5000 行. */
+    List<List<String>> getBotEnginePageExportRows(GetBotEnginePageRequest request) throws Exception;
+
+    /** 机器人IP明细导出行：与分页接口同筛选同排序，服务端校验最多 5000 行. */
+    List<List<String>> getBotIpDetailExportRows(GetBotIpDetailRequest request) throws Exception;
+
+    /** AI爬虫抓取页面导出行：与分页接口同筛选同排序，服务端校验最多 5000 行. */
+    List<List<String>> getAiCrawlerPageExportRows(GetAiCrawlerPageRequest request) throws Exception;
 }
