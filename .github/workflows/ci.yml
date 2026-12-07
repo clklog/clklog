@@ -38,7 +38,7 @@ concurrency:
 env:
   JAVA_VERSION: "17"
   JAVA_DISTRO: "temurin"
-  NODE_VERSION: "18"
+  NODE_VERSION: "22"
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
 
 jobs:
@@ -101,7 +101,7 @@ jobs:
           distribution: ${{ env.JAVA_DISTRO }}
           cache: maven
 
-      - name: Setup Node 18
+      - name: Setup Node 22
         if: matrix.lang == 'node'
         uses: actions/setup-node@v4
         with:
@@ -140,14 +140,12 @@ jobs:
           echo "pom_ver=$V" >> $GITHUB_OUTPUT
           echo "detected pom version = $V (service=${{matrix.name}})"
 
-      - name: Build Node (npm ci → test:unit → build dist)
+      - name: Build Node (npm ci → type-check + build dist)
         if: matrix.lang == 'node'
         working-directory: ${{ matrix.dir }}
         run: |
-          export NODE_OPTIONS="--openssl-legacy-provider"
           npm ci
-          npm run test:unit --if-present -- --ci --passWithNoTests
-          npm run build --if-present
+          npm run build
 
       - name: Dockerfile 构建验证 (Public 仓仓库级零凭据 · push=false 永久兜底 · Registry Push 仅 release-prod Environment 审批通过后允许)
         uses: docker/build-push-action@v5

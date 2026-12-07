@@ -17,6 +17,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 - 标准模式 Flink 由 1.16.1 升级：**运行镜像 `flink:1.20.5-java17`**，processing 编译依赖 **1.20.6**（pom `flink.version`）；
 - 服务镜像基础镜像升级为 `eclipse-temurin:17-jre,实际是OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)`；
 - 2026-12-07 追加基础镜像安全升级：gateway / ui 的 nginx 与 processing 的 Flink 基础镜像（详见升级内容"五"）。
+- 前端 UI 全量重写为 **Vue 3**（详见升级内容"六"）。
 
 数据接收、解析与统计口径与 v1.4.1 保持一致（已通过历史数据重放对账验证），**数据库结构无变更，无需执行任何建表语句**。
 
@@ -38,7 +39,13 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 ## 二、代码结构
 
 - 新增公共模块 **clklog-core**（`com.zcunsoft:clklog-core:1.0.0`）：receiver 与 processing 之间重复的实体（LogBean / ProjectSetting / Region 等）与解析逻辑（ExtractUtil 等）统一收口，各模块改为依赖该模块。
-- 前端 UI 无代码变更。
+- **前端 UI 全量重写为 Vue 3**（package name `clklog-ui-v3`，version 3.0.0）：
+  - 构建工具由 vue-cli/webpack4 切换为 **Vite 8**，语言升级 TypeScript 6（vue-tsc 类型检查内置于构建）；
+  - 组件库 element-ui → **Element Plus**，状态管理 vuex → **Pinia**，ECharts 升级至 6；
+  - 构建要求 **Node `^22.18.0 || >=24.12.0`**、npm >= 10（v2 版的 Node 14 与 `NODE_OPTIONS=--openssl-legacy-provider` 均废弃）；
+  - 常用命令：`npm ci` → `npm run build`（内置 vue-tsc 类型检查）/ `npm run dev`（Vite，端口 5173）/ `npm run type-check` / `npm run lint`；
+  - `public/config.js` → `dist/config.js` 的生产接口地址覆盖机制保持不变；
+  - CI（GitHub Actions）`NODE_VERSION` 同步升级为 `22`，前端构建命令改为 `npm ci` + `npm run build`，quality-gate 前端任务由 jest 覆盖率改为 vue-tsc 类型检查。
 
 ## 三、Docker 编排文件
 
@@ -180,5 +187,7 @@ env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.
 **能否直接用新包里的 `.env`**：不能。新包 `.env` 是默认示例值，直接覆盖会导致密码、`TOKEN_SECRET` 与现有环境不一致。只应修改原 `.env` 中的 `CLKLOG_VER`。
 
 **是否需要重跑 `mysql_clklog.sql`**：不需要，v1.5.0 与 v1.4.1 的数据库结构完全一致。
+
+**UI 构建报 Node 版本不匹配（EBADENGINE / Vite 启动失败）**：v1.5.0 起前端要求 Node `^22.18.0 || >=24.12.0`，请用 nvm 切换后重新构建；`NODE_OPTIONS=--openssl-legacy-provider` 不再需要。
 
 **从更早版本（v1.4.1 之前）升级**：请先按 v1.4.1 的升级说明（见 git 历史）完成编排文件与 `.env` 的 `CLKLOG_VER` 机制迁移，再执行本次升级步骤。

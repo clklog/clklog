@@ -19,7 +19,7 @@
 - docker（建议版本24+）
 - docker compose （建议使用最新的版本2.27.0)
 
-> ⚠️ **v1.5.0 说明**：业务镜像已升级至 JDK 17 运行时（服务镜像基于 `eclipse-temurin:17-jre`），标准模式的 Flink 升级为 **1.20.5**（镜像 `flink:1.20.5-java17`），gateway/ui 的 nginx 基础镜像安全升级为 **1.30.8**。新版编排文件的 flink 容器已包含 JDK 17 模块开放（`--add-opens`）与 `classloader.check-leaked-classloader: false` 配置，**升级时必须替换编排文件**，只改镜像 tag 会因缺少该配置导致 flink 作业反复重启。
+> ⚠️ **v1.5.0 说明**：业务镜像已升级至 JDK 17 运行时（服务镜像基于 `eclipse-temurin:17-jre`），标准模式的 Flink 升级为 **1.20.5**（镜像 `flink:1.20.5-java17`），gateway/ui 的 nginx 基础镜像安全升级为 **1.30.8**。前端 UI 已重写为 **Vue 3**（Vite 8，镜像由 CI 构建，部署方式不变）。新版编排文件的 flink 容器已包含 JDK 17 模块开放（`--add-opens`）与 `classloader.check-leaked-classloader: false` 配置，**升级时必须替换编排文件**，只改镜像 tag 会因缺少该配置导致 flink 作业反复重启。
 
 服务器最低配置要求：
 

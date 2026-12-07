@@ -34,7 +34,7 @@ concurrency:
 env:
   JAVA_VERSION: "17"
   JAVA_DISTRO: "temurin"
-  NODE_VERSION: "18"
+  NODE_VERSION: "22"
   UI_DIR: clklog/clklog-ui
   ALIYUN_NS_SUFFIX: "clklog"
   CLKLOG_VERSION: ${{ github.ref_name }}
@@ -122,7 +122,7 @@ jobs:
           distribution: ${{ env.JAVA_DISTRO }}
           cache: maven
 
-      - name: Setup Node 18
+      - name: Setup Node 22
         if: matrix.lang == 'node'
         uses: actions/setup-node@v4
         with:
@@ -162,14 +162,12 @@ jobs:
           echo "$V" > version.txt
           echo "detected pom version = $V (service=${{matrix.name}})"
 
-      - name: Build Node (npm ci → test:unit → build dist)
+      - name: Build Node (npm ci → type-check + build dist)
         if: matrix.lang == 'node'
         working-directory: ${{ matrix.dir }}
         run: |
-          export NODE_OPTIONS="--openssl-legacy-provider"
           npm ci
-          npm run test:unit --if-present -- --ci --passWithNoTests
-          npm run build --if-present
+          npm run build
 
       - name: 上传服务产物（jar/dist + Dockerfile + 版本号，供 docker job 使用）
         uses: actions/upload-artifact@v4

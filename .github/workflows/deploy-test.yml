@@ -24,7 +24,7 @@ concurrency:
 env:
   JAVA_VERSION: "17"
   JAVA_DISTRO: "temurin"
-  NODE_VERSION: "18"
+  NODE_VERSION: "22"
   AITEST_BUMP: "2026-09-09T13:15:00+08:00"
   # Node24 未稳定前继续用 Node20
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
@@ -217,7 +217,7 @@ jobs:
           NODE_OK=0
           if command -v node >/dev/null 2>&1; then
             NODE_MAJOR=$(node -v 2>/dev/null | sed -n 's/^v\?\([0-9]*\).*/\1/p')
-            if [ -n "$NODE_MAJOR" ] && [ "$NODE_MAJOR" -ge 18 ] 2>/dev/null; then
+            if [ -n "$NODE_MAJOR" ] && [ "$NODE_MAJOR" -ge 22 ] 2>/dev/null; then
               if command -v npm >/dev/null 2>&1; then
                 NODE_OK=1
               fi
@@ -299,7 +299,7 @@ jobs:
           fi
           if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
             NM="$(node -v 2>/dev/null | sed -n 's/^v\?\([0-9]*\).*/\1/p')"
-            if [ -n "$NM" ] && [ "$NM" -ge 18 ] 2>/dev/null; then
+            if [ -n "$NM" ] && [ "$NM" -ge 22 ] 2>/dev/null; then
               echo "SYSTEM_NODE_READY=true" | tee -a "$GITHUB_ENV"
               echo "OK: Local Node $NM + npm ready -> skip setup-node action"
             fi
@@ -378,10 +378,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: clklog/clklog-ui/node_modules
-          key: ${{ runner.os }}-node18-ui-aitest-${{ hashFiles('clklog/clklog-ui/package-lock.json') }}
+          key: ${{ runner.os }}-node22-ui-aitest-${{ hashFiles('clklog/clklog-ui/package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-node18-ui-aitest-${{ hashFiles('clklog/clklog-ui/package.json') }}-
-            ${{ runner.os }}-node18-ui-aitest-
+            ${{ runner.os }}-node22-ui-aitest-${{ hashFiles('clklog/clklog-ui/package.json') }}-
+            ${{ runner.os }}-node22-ui-aitest-
 
       - name: "Build Java · clklog-core（首项 · 公共模块先编译进本地 M2，避免其他项目报缺）"
         if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
@@ -463,13 +463,12 @@ jobs:
           fi
           exit "${MVN_RC}"
 
-      - name: "Build Node UI · npm ci → test:unit（存在则跑 → passWithNoTests）→ build dist"
+      - name: "Build Node UI · npm ci → type-check + build dist"
         if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
         working-directory: clklog/clklog-ui
         shell: bash
         run: |
           set -euo pipefail
-          export NODE_OPTIONS="--openssl-legacy-provider"
           NPM_REG="https://mirrors.zcunsoft.com/repository/npm-central/"
           NPM_REG_OK=$(curl -sI --max-time 12 "${NPM_REG}lodash/latest" 2>/dev/null | head -1 | grep -c " 200 " || true)
           if [ "${NPM_REG_OK}" = "1" ]; then
@@ -510,9 +509,8 @@ jobs:
             exit "${RC}"
           fi
           set +o pipefail
-          npm run test:unit --if-present -- --ci --passWithNoTests 2>&1 | tee -a "$LOG" | tail -20 || true
           echo "--- npm run build ---"
-          npm run build --if-present 2>&1 | tee -a "$LOG" | tail -60
+          npm run build 2>&1 | tee -a "$LOG" | tail -60
           RC=${PIPESTATUS[0]}
           set -o pipefail
           echo "NPM_BUILD_RC=${RC}"

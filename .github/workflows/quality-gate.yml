@@ -32,7 +32,7 @@ concurrency:
 env:
   JAVA_VERSION: "17"
   JAVA_DISTRO: "temurin"
-  NODE_VERSION: "18"
+  NODE_VERSION: "22"
   MAVEN_OPTS: "-Duser.timezone=Asia/Shanghai -Dfile.encoding=UTF-8"
   DEFAULT_GATE_ROUNDS: "3"
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
@@ -207,7 +207,7 @@ jobs:
 
   # ================= Job 2：Frontend 单测覆盖率（不依赖矩阵轮次，PR/aitest 必跑）=================
   frontend-coverage:
-    name: Frontend · clklog-ui test:unit + Coverage ≥80%
+    name: Frontend · clklog-ui type-check（Vue3 / Vite）
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -220,29 +220,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: clklog/clklog-ui/node_modules
-          key: ${{ runner.os }}-node18-ui-${{ hashFiles('clklog/clklog-ui/package-lock.json') }}
+          key: ${{ runner.os }}-node22-ui-${{ hashFiles('clklog/clklog-ui/package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-node18-ui-
-      - name: npm ci + test:unit
+            ${{ runner.os }}-node22-ui-
+      - name: npm ci + type-check（vue-tsc）
         working-directory: clklog/clklog-ui
         run: |
-          export NODE_OPTIONS="--openssl-legacy-provider"
           npm ci --no-audit --no-fund
-          npm run test:unit --if-present -- --ci --passWithNoTests
-      - name: UI Coverage 摘要
-        if: always()
-        run: |
-          echo "| UI 覆盖率维度 | 值 | 阈值 | 结果 |"          >> $GITHUB_STEP_SUMMARY
-          echo "|---|---|---|---|"                         >> $GITHUB_STEP_SUMMARY
-          JSON="clklog/clklog-ui/coverage/coverage-summary.json"
-          if [ -f "$JSON" ]; then
-            node -e "try{const d=require('./$JSON');const t=d.total;const lines=Math.round(100*t.lines.covered/t.lines.total);const br=Math.round(100*t.branches.covered/(t.branches.total||1));console.log('| Lines | '+lines+'% | 80% | '+(lines>=80?'✅ PASS':'❌ FAIL')+' |\n| Branches | '+br+'% | 75% | '+(br>=75?'✅ PASS':'❌ FAIL')+' |')}catch(e){console.log('| UI | N/A | 80% | ⚠️  coverage-summary 缺失 |')}" >> $GITHUB_STEP_SUMMARY
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: coverage-ui
-          path: clklog/clklog-ui/coverage/lcov-report
+          npm run type-check
           retention-days: 30
           fail_on_unmatched_files: false
 

@@ -1,18 +1,28 @@
 # clklog-ui
 
-ClkLog 社区版前端项目。
+ClkLog 社区版前端项目。**v3.0.0 起基于 Vue 3 全新重写**（v1.4.1 及之前为 Vue 2 + vue-cli/webpack4）。
+
+## 技术栈
+
+- Vue `^3.5` + TypeScript 6 + Vite 8（构建工具由 webpack4 切换为 Vite）
+- Element Plus（原 element-ui）+ @element-plus/icons-vue
+- Pinia（状态管理，原 vuex）+ Vue Router
+- ECharts 6
+- ESLint 10 + Prettier + vue-tsc 类型检查
 
 ## 环境要求
 
-- Node.js `14.15.0`
-- npm `>= 6`
+- Node.js **`^22.18.0 || >=24.12.0`**（Vite 8 / Vue 3 工具链要求；v2 版的 Node 14 已不适用）
+- npm `>= 10`
 
 建议使用 [nvm](https://github.com/nvm-sh/nvm) 切换 Node 版本：
 
 ```bash
-nvm install 14.15.0
-nvm use 14.15.0
+nvm install 22
+nvm use 22
 ```
+
+> ⚠️ 旧版构建所需的 `NODE_OPTIONS=--openssl-legacy-provider` 已**不再需要**（Vite 不依赖 OpenSSL 3 的旧算法），设置了也不会生效于 Vite。
 
 ## 功能
 
@@ -26,50 +36,39 @@ nvm use 14.15.0
 - 全局功能
   - 动态侧边栏（支持多级路由嵌套）
   - 快捷导航（标签页）
-  - Svg Sprite 图标
   - 自适应收缩侧边栏
-- Excel：导出、前端可视化
+- Excel / PDF：导出、前端可视化
 - 错误页面
   - 401
   - 404
-  - 423：接口返回 `code=423` 表示当前账号无该项目的数据访问权限，前端会跳转到无权限页面 
-- 组件、综合实例、错误日志、引导页
+  - 423：接口返回 `code=423` 表示当前账号无该项目的数据访问权限，前端会跳转到无权限页面
 - ECharts 图表
 
 ## 开发
 
 ```bash
-# 克隆项目
-git clone https://github.com/clklog/clklog-ui.git
+# 安装依赖（Node 版本需满足上方要求）
+npm ci
 
-# 进入项目目录
-cd clklog-ui
-
-# 安装依赖
-npm install
-
-# 建议不要直接使用 cnpm 安装依赖，会有各种诡异的 bug。
-# 可通过指定镜像源解决 npm 下载速度慢的问题
-npm install --registry=https://registry.npmmirror.com
-
-# 启动服务
+# 启动开发服务（Vite，默认端口 5173，host 已放开局域网访问）
 npm run dev
 ```
 
-浏览器访问：`http://localhost:9527`
+浏览器访问：`http://localhost:5173`
 
 ## 本地环境接口代理
 
-修改 `vue.config.js` 中的代理配置：
+修改 `vite.config.ts` 顶部 `proxyTarget` 的代理地址（与原 vue.config.js 的代理规则一致）：
 
 - `/DEV-API` 的 `target`：clklog-api 接口地址，例如 `http://YOUR_DOMAIN/api`
 - `/DEV-API-MANAGE` 的 `target`：clklog-manage 接口地址，例如 `http://YOUR_DOMAIN/manage`
+- `/DEV-APISUB` 的 `target`：订阅服务地址（默认 `https://support.clklog.com/public`）
 
 ## 生产环境接口配置
 
 **方式一：发布前修改**
 
-先改 `public/config.js`，再执行构建：
+先改 `public/config.js`，再执行构建（构建时原样复制到 `dist/`）：
 
 ```js
 BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
@@ -77,37 +76,38 @@ BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage-api 接口地址
 ```
 
 ```bash
-npm run build
+npm run build        # 先 type-check（vue-tsc）再 vite build
 ```
 
 **方式二：发布后修改**
 
-先构建，再改 `dist/config.js` 中的同样配置项：
-
-```bash
-npm run build
-```
-
-```js
-BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
-BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage-api 接口地址
-```
+先构建，再改 `dist/config.js` 中的同样配置项。
 
 ## 其它命令
 
 ```bash
+# 类型检查（vue-tsc，构建脚本已内置）
+npm run type-check
+
+# 仅构建（不含类型检查）
+npm run build-only
+
 # 预览发布环境效果
 npm run preview
 
-# 预览发布环境效果 + 静态资源分析
-npm run preview -- --report
-
-# 代码格式检查
+# 代码检查 / 自动修复
+npm run lint:check
 npm run lint
 
-# 代码格式检查并自动修复
-npm run lint -- --fix
+# 代码格式化
+npm run format
 ```
+
+## CI / 构建环境说明
+
+- CI（GitHub Actions）的 `NODE_VERSION` 已同步为 `22`；
+- 构建命令统一为 `npm ci` + `npm run build`（不再使用 `test:unit` 与 `NODE_OPTIONS`）；
+- Docker 镜像仍以 `dist/` 目录为产物（`HTML_DIR=dist`），接口地址通过挂载 `config.js` 覆盖。
 
 ## 在线 Demo
 

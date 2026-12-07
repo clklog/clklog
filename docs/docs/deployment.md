@@ -291,7 +291,9 @@ ClkLog统计接口，提供clklog-ui前端各维度数据查询统计分析接�
 
 ## 6. 统计后台前端展示 clklog-ui
 
-ClkLog前端项目，该项目是基于 vue-element-admin 实现的ClkLog相关统计分析及系统相关功能配置的前端应用。
+ClkLog前端项目，**v1.5.0 起已重写为 Vue 3**（Vite 8 + TypeScript 6 + Element Plus + Pinia，原 Vue 2 + vue-cli/webpack4 方案废弃）。
+
+> ⚠️ 构建环境要求：Node.js **`^22.18.0 || >=24.12.0`**（Vite 8 工具链要求）、npm >= 10；旧版所需的 `NODE_OPTIONS=--openssl-legacy-provider` 已不再需要。
 
 1. 开发环境编译前端应用程序
 
@@ -300,35 +302,37 @@ ClkLog前端项目，该项目是基于 vue-element-admin 实现的ClkLog相关�
     1）安装依赖
 
     ```
-    npm install
+    npm ci
     ```
 
     2）修改相关配置
 
     ```
     # 本地环境接口服务代理配置修改
-    # 修改vue.config.js 文件中的代理配置 
-    '/DEV-API'的'target'为clklog-api接口的代理地址 'http://YOUR_DOMAIN/api'
-    
+    # 修改 vite.config.ts 文件顶部 proxyTarget 的代理地址
+    '/DEV-API' 的 'target' 为 clklog-api 接口地址 'http://YOUR_DOMAIN/api'
+    '/DEV-API-MANAGE' 的 'target' 为 clklog-manage 接口地址 'http://YOUR_DOMAIN/manage'
 
     # 生产环境接口服务代理配置修改
-    # 方式一、先修改public/config.js 文件中配置，再发布
-    
-        BASE_API: "http://YOUR_DOMAIN/api" //clklog-api的接口的代理地址
-        
-        npm run build
+    # 方式一、先修改 public/config.js 文件中配置，再发布
+
+        BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
+        BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage 接口地址
+
+        npm run build        # 先 type-check（vue-tsc）再 vite build
 
     # 方式二、发布后修改代理配置
         npm run build 
 
         dist/config.js
-        BASE_API: "http://YOUR_DOMAIN/api" //clklog-api的接口的代理地址
+        BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
+        BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage 接口地址
     ```
 
     3）启动服务
 
     ```
-    npm run dev
+    npm run dev        # Vite 开发服务，默认端口 5173
     ```
 
     4）浏览器访问
@@ -338,7 +342,7 @@ ClkLog前端项目，该项目是基于 vue-element-admin 实现的ClkLog相关�
 2. 打包
 
     ```
-    npm run build
+    npm run build        # 含 type-check（vue-tsc）；仅构建可用 npm run build-only
     ```
 
 3. 部署
