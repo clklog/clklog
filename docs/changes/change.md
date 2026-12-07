@@ -14,7 +14,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 
 - 后端全部模块（api / init / manage / processing / receiver）运行时与编译由 JDK 1.8 升级到 **JDK 17**；
 - 新增公共模块 **clklog-core**（receiver / processing / manage 共用的实体与解析逻辑）；
-- 标准模式 Flink 由 1.16.1 升级到 **1.20.6**（`flink:1.20.6-java17` 镜像）；
+- 标准模式 Flink 由 1.16.1 升级：**运行镜像 `flink:1.20.5-java17`**，processing 编译依赖 **1.20.6**（pom `flink.version`）；
 - 服务镜像基础镜像升级为 `eclipse-temurin:17-jre,实际是OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)`；
 - 2026-12-07 追加基础镜像安全升级：gateway / ui 的 nginx 与 processing 的 Flink 基础镜像（详见升级内容"五"）。
 
@@ -31,7 +31,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 | 组件 | v1.4.1 | v1.5.0 |
 | --- | --- | --- |
 | 后端运行时/编译 JDK | 1.8 | **17** |
-| Flink | 1.16.1（`flink:1.16-java8` 镜像） | **1.20.6**（`flink:1.20.6-java17` 镜像），flink-connector-kafka 升级为 `3.3.0-1.19` |
+| Flink | 1.16.1（`flink:1.16-java8` 镜像） | 运行镜像 **`flink:1.20.5-java17`**；processing 编译依赖 **1.20.6**（`flink.version`），flink-connector-kafka 升级为 `3.4.0-1.20` |
 | 服务镜像基础镜像 | `openjdk:8u342-jdk` | **`eclipse-temurin:17-jre`** |
 | clickhouse-jdbc | 0.4.6（http classifier 变体） | 0.4.6 自包含 jar，并显式补充 `httpclient5 5.4.1` / `httpcore5 5.2.5` |
 
@@ -61,7 +61,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 | --- | --- | --- | --- |
 | gateway（nginx） | `clklog/nginx:1.23` | **`clklog/nginx:1.30.8`** | 编排文件已更新；tag 已推送到阿里云仓库（完整多架构） |
 | clklog-ui（nginx） | `nginx:1.29-alpine` | **`nginx:1.30.8`** | ui 镜像由 CI 重新构建后自动包含 |
-| processing（Flink） | `flink:1.19.3-java17` | **`flink:1.20.6-java17`** | Flink 安全版本；v1.5.0 的 `--add-opens` 与 `classloader.check-leaked-classloader` 配置在 1.20.6 上同样适用 |
+| processing（Flink） | `flink:1.19.3-java17` | **`flink:1.20.5-java17`** | Flink 安全版本；v1.5.0 的 `--add-opens` 与 `classloader.check-leaked-classloader` 配置在 1.20.5 上同样适用 |
 | 服务镜像运行时 | — | `eclipse-temurin:17-jre`（OpenJDK Temurin-17.0.21.1+2 安全版本） | v1.5.0 已在用，本次无变化 |
 
 # 升级步骤
@@ -144,7 +144,7 @@ mvn -f clklog/clklog-init/pom.xml clean package
 源码部署要点：
 
 - 各服务运行时需 JDK 17（`java -version` 输出 17）。
-- 标准模式需升级 Flink 至 1.20.6，并按《环境准备说明》在 `conf/config.yaml` 中配置 `env.java.opts.all` 的 `--add-opens` 与 `classloader.check-leaked-classloader: false`。
+- 标准模式需升级 Flink 至 1.20.5，并按《环境准备说明》在 `conf/config.yaml` 中配置 `env.java.opts.all` 的 `--add-opens` 与 `classloader.check-leaked-classloader: false`。
 - processing 的 `jar-with-dependencies` 放入 Flink 前需执行 `clklog-processing/scripts/flatten_mr_jar.py` 展平 multi-release jar。
 
 # 回滚

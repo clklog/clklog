@@ -14,13 +14,13 @@
 - Redis 7.0.0
 - Zookeeper 3.7.2
 - Kafka 2.12-3.3.1
-- Flink 1.20.6
+- Flink 1.20.5（标准模式运行集群；processing 编译依赖 1.20.6）
 - Clickhouse 23.2.1
 - nodejs >= 8.9
 - npm >=3.0.0
 - mysql 8.0
 
-> ⚠️ **v1.5.0 起后端运行与编译均要求 JDK 17**（v1.4.1 及之前为 JDK 1.8）；标准模式的 Flink 升级为 **1.20.6**，并需按本文末尾的 Flink 章节配置 JDK 17 模块开放参数，否则作业无法运行。
+> ⚠️ **v1.5.0 起后端运行与编译均要求 JDK 17**（v1.4.1 及之前为 JDK 1.8）。标准模式 Flink 分两个版本：**processing 编译依赖 1.20.6**（Maven 自动解析），**运行集群/镜像为 1.20.5**（本文安装参考即运行时版本），并需按本文末尾的 Flink 章节配置 JDK 17 模块开放参数，否则作业无法运行。
 
 ## 初始化步骤参考
 
@@ -236,28 +236,28 @@ systemctl start nginx
 
     不报错正常，如果未启动成功，从`./logs`里查看启动日志
 
-### Flink 1.20.6 安装参考
+### Flink 1.20.5 安装参考
 
 1. 从 Flink官网下载安装包
 
     ```
-    wget https://archive.apache.org/dist/flink/flink-1.20.6/flink-1.20.6-bin-scala_2.12.tgz
+    wget https://archive.apache.org/dist/flink/flink-1.20.5/flink-1.20.5-bin-scala_2.12.tgz
     ```
 
 2. 解压
 
-    将安装包拷贝至`/usr/local/services/`目录，重命名为`flink-1.20.6.tgz`后解压, 解压后进入`Flink`安装目录：
+    将安装包拷贝至`/usr/local/services/`目录，重命名为`flink-1.20.5.tgz`后解压, 解压后进入`Flink`安装目录：
 
     ```
     cd /usr/local/services/
-    mv flink-1.20.6-bin-scala_2.12.tgz flink-1.20.6.tgz
-    tar -xzf flink-1.20.6.tgz
-    cd flink-1.20.6
+    mv flink-1.20.5-bin-scala_2.12.tgz flink-1.20.5.tgz
+    tar -xzf flink-1.20.5.tgz
+    cd flink-1.20.5
     ```
 
 3. 配置 JDK 17 模块开放（v1.5.0 必需）
 
-    Flink 1.20.6 运行在 JDK 17 上时，作业内部的 Kryo(chill) 序列化需要开放 `java.util` 等模块，
+    Flink 1.20.5 运行在 JDK 17 上时，作业内部的 Kryo(chill) 序列化需要开放 `java.util` 等模块，
     否则提交作业后报 `InaccessibleObjectException: Unable to make field ... java.util.Arrays$ArrayList.a accessible`。
 
     在 Flink 配置文件（`conf/config.yaml`，Flink 1.19 起的默认文件名）中追加：
