@@ -5,7 +5,7 @@ version: "3"
 
 services:
   gateway:
-    image: "registry.cn-shanghai.aliyuncs.com/clklog/nginx:1.23"
+    image: "registry.cn-shanghai.aliyuncs.com/clklog/nginx:1.30.8"
     restart: "always"
     environment:
       - TZ=Asia/Shanghai
