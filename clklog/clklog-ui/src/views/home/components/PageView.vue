@@ -1,12 +1,55 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { getVisitUriApi } from '@/api/trackingapi/visituri'
+import { percentage } from '@/utils/percent'
+import arrowIcon from '@/assets/images/icon.png'
+import { useLatestOnly } from '@/composables/useLatestOnly'
+
+const props = defineProps<{
+  commonParams: Record<string, unknown>
+}>()
+
+const router = useRouter()
+const loadingRefresh = ref(false)
+const { next, isLatest } = useLatestOnly()
+const getVisitList = ref<Record<string, unknown>[]>([])
+
+function tableHeaderColor({ columnIndex }: { columnIndex: number }) {
+  // 必须返回对象，不能返回字符串。
+  // element-plus 会对 cell-style 的返回值做 Object.assign（table-body/styles-helper.mjs:42），
+  // 字符串会被展开成 { 0: 't', 1: 'e', ... } 再绑到 :style，Vue 随后去设 style['0']，
+  // 抛 “Failed to set an indexed property [0] on CSSStyleDeclaration”。
+  // 该单元格渲染失败后，列组件的 subTree.el 为 null，离开页面时再触发更新就报
+  // “Cannot read properties of null (reading 'type' / 'parentNode')”，并打断路由导航。
+  // element-ui 是直接 return，Vue 2 支持字符串 style，所以 v2 没有这个问题。
+  return columnIndex === 0 ? { textAlign: 'left' } : { textAlign: 'center' }
+}
+
+function getVisitUri() {
+  const token = next()
+  loadingRefresh.value = true
+  getVisitUriApi({ ...props.commonParams })
+    .then((res) => {
+      if (!isLatest(token)) return
+      loadingRefresh.value = false
+      getVisitList.value = (res.data as Record<string, unknown>[]) || []
+    })
+    .catch(() => {
+      if (!isLatest(token)) return
+      loadingRefresh.value = false
+    })
+}
+
+defineExpose({ getVisitUri })
+</script>
+
 <template>
   <div v-loading="loadingRefresh" class="PageView block-main public-hoverItem">
-    <div
-      class="block-head"
-      @click="$router.push('/access/visitedPage')"
-    >
+    <div class="block-head" @click="router.push('/access/visitedPage')">
       <div class="block-title">Top10受访页面</div>
       <div class="block-head-icon">
-        <img src="@/assets/images/icon.png" alt="" width="10px" />
+        <img :src="arrowIcon" alt="" width="10" />
       </div>
     </div>
     <div class="block-index-form">
@@ -16,74 +59,17 @@
         :cell-style="tableHeaderColor"
         style="width: 100%"
       >
-        <el-table-column
-          align="left"
-          prop="uri"
-          label="受访页面"
-          :show-overflow-tooltip="true"
-        >
-          <template slot-scope="scope">
-            <!-- {{ scope.row.uri }} -->
-              {{ scope.row.title }}<br />
-              {{ scope.row.uri }}
+        <el-table-column align="left" prop="uri" label="受访页面" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.title }}<br />
+            {{ row.uri }}
           </template>
         </el-table-column>
         <el-table-column align="center" prop="pv" label="浏览量" width="150" />
         <el-table-column align="center" label="占比" width="150">
-          <template slot-scope="scope">
-            {{ percentageFun(scope.row.percent) }}
-          </template>
+          <template #default="{ row }">{{ percentage(row.percent as number) }}</template>
         </el-table-column>
       </el-table>
     </div>
   </div>
 </template>
-
-<script>
-import { getVisitUriApi } from "@/api/trackingapi/visituri";
-import { percentage } from "@/utils/percent";
-export default {
-  name: "PageView",
-  props: {
-    commonParams: {},
-  },
-  data() {
-    return {
-      getVisitList: null,
-      loadingRefresh: false,
-    };
-  },
-  computed: {
-    params() {
-      return Object.assign({}, this.commonParams);
-    },
-  },
-  watch: {},
-  created() {},
-  methods: {
-    tableHeaderColor({ row, column, rowIndex, columnIndex }) {
-      if (columnIndex === 0) {
-        return "text-align:left";
-      } else {
-        return "text-align:center";
-      }
-    },
-    getVisitUri() {
-      this.loadingRefresh = true;
-      getVisitUriApi(this.params)
-        .then((res) => {
-          this.loadingRefresh = false;
-          this.getVisitList = res.data;
-        })
-        .catch(() => {
-          this.loadingRefresh = false;
-        });
-    },
-    percentageFun(val) {
-      return percentage(val);
-    },
-  },
-};
-</script>
-
-<style lang="scss" scoped></style>

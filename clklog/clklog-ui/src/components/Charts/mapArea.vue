@@ -1,205 +1,213 @@
-<template>
-  <div id="app" style="width: 100%; height: 100%">
-    <div
-      id="echart_china"
-      ref="echart_china"
-      style="width: 100%; height: 100%"
-    />
-  </div>
-</template>
+<script setup lang="ts">
+/**
+ * 首页「地域分布」中国地图。
+ * echarts 5 起无内置 china.json，由 ensureGeoMap 从 public/map/china.json
+ *（含十段线的合规 GeoJSON）按需加载并 registerMap。
+ */
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import * as echarts from 'echarts'
+import type { EChartsOption } from 'echarts'
+import { ensureGeoMap } from '@/utils/geo-map'
+import { percentage } from '@/utils/percent'
 
-<script>
-import { validLowerCase } from "@/utils/validate";
-import chinamap from "@/assets/json/china.json";
-import { percentage } from "@/utils/percent";
-export default {
-  data() {
-    return {
-      maxValue: 200,
-      myChart: null,
-      provinceList: [
-        // { name: "北京", value: this.randomData() },
-        { name: "上海", value: 0 },
-        { name: "广东", value: 0 },
-        { name: "北京", value: 0 },
-        { name: "天津", value: 0 },
-        { name: "重庆", value: 0 },
-        { name: "河北", value: 0 },
-        { name: "河南", value: 0 },
-        { name: "云南", value: 0 },
-        { name: "辽宁", value: 0 },
-        { name: "黑龙江", value: 0 },
-        { name: "湖南", value: 0 },
-        { name: "安徽", value: 0 },
-        { name: "山东", value: 0 },
-        { name: "新疆", value: 0 },
-        { name: "江苏", value: 0 },
-        { name: "浙江", value: 0 },
-        { name: "江西", value: 0 },
-        { name: "湖北", value: 0 },
-        { name: "广西", value: 0 },
-        { name: "甘肃", value: 0 },
-        { name: "山西", value: 0 },
-        { name: "内蒙古", value: 0 },
-        { name: "陕西", value: 0 },
-        { name: "吉林", value: 0 },
-        { name: "福建", value: 0 },
-        { name: "贵州", value: 0 },
-        { name: "青海", value: 0 },
-        { name: "西藏", value: 0 },
-        { name: "四川", value: 0 },
-        { name: "宁夏", value: 0 },
-        { name: "海南", value: 0 },
-        { name: "台湾", value: 0 },
-        { name: "香港", value: 0 },
-        { name: "澳门", value: 0 },
-      ],
-      getAreaList: null,
-    };
-  },
-  methods: {
-    getMapChartsData(val) {
-      this.provinceList.map((item) => {
-        item.value = 0;
-      });
-      let maxValue = [];
-      let result = val;
-      // 地图数据匹配
-      for (let i = 0; i < this.provinceList.length; i++) {
-        this.provinceList[i].visitCountRate = 0;
-        this.provinceList[i].uv = 0;
-        this.provinceList[i].uvRate = 0;
-        for (let j = 0; j < result.length; j++) {
-          if (this.provinceList[i].name == result[j].province) {
-            this.provinceList[i].value = result[j].visitCount;
-            this.provinceList[i].visitCountRate = percentage(result[j].visitCountRate) ;
-            this.provinceList[i].uv = result[j].uv;
-            this.provinceList[i].uvRate = percentage(result[j].uvRate) ;
-            maxValue.push(result[j].visitCount);
-          }
-        }
+/** 接口返回的省份行 */
+interface AreaRow {
+  province?: string
+  visitCount?: number
+  visitCountRate?: number | string
+  uv?: number
+  uvRate?: number | string
+}
+
+/** 喂给 echarts series.data 的一项，额外挂了 tooltip 要用的字段 */
+interface ProvinceItem {
+  name: string
+  value: number
+  visitCountRate: number | string
+  uv: number | string
+  uvRate: number | string
+}
+
+const copyRight = window.globalConfig.copyRight || 'ClkLog'
+
+/** v2 的省份清单，顺序与取值逐行照搬 */
+const PROVINCE_NAMES = [
+  '上海', '广东', '北京', '天津', '重庆', '河北', '河南', '云南', '辽宁', '黑龙江',
+  '湖南', '安徽', '山东', '新疆', '江苏', '浙江', '江西', '湖北', '广西', '甘肃',
+  '山西', '内蒙古', '陕西', '吉林', '福建', '贵州', '青海', '西藏', '四川', '宁夏',
+  '海南', '台湾', '香港', '澳门',
+]
+
+const maxValue = ref(200)
+const provinceList = ref<ProvinceItem[]>(
+  PROVINCE_NAMES.map((name) => ({ name, value: 0, visitCountRate: 0, uv: 0, uvRate: 0 })),
+)
+
+const chartRef = ref<HTMLElement | null>(null)
+let myChart: echarts.ECharts | null = null
+
+/**
+ * 容器可能还没有尺寸（首页多个 block 同时渲染、路由过渡未结束），
+ * 取不到就隔帧重试，避免数据先到、图却永远不画。
+ */
+function withChartDom(draw: (dom: HTMLElement) => void, retry = 0) {
+  const dom = chartRef.value
+  if (dom && dom.clientWidth > 0 && dom.clientHeight > 0) {
+    draw(dom)
+    return
+  }
+  if (retry < 20) {
+    setTimeout(() => withChartDom(draw, retry + 1), 100)
+  }
+}
+
+/** 对齐 v2 getMapChartsData：按省份名把接口结果合并进 provinceList，并取出最大访问次数 */
+function getMapChartsData(val: AreaRow[] | null | undefined) {
+  const result = val || []
+  const merged: ProvinceItem[] = PROVINCE_NAMES.map((name) => ({
+    name,
+    value: 0,
+    visitCountRate: 0,
+    uv: 0,
+    uvRate: 0,
+  }))
+  const maxList: number[] = []
+
+  for (const item of merged) {
+    for (const row of result) {
+      if (item.name == row.province) {
+        item.value = row.visitCount ?? 0
+        item.visitCountRate = percentage(row.visitCountRate)
+        item.uv = row.uv ?? 0
+        item.uvRate = percentage(row.uvRate)
+        maxList.push(Number(row.visitCount ?? 0))
       }
-      if (maxValue.length > 0) {
-        let max = maxValue.sort(function (a, b) {
-          return b - a;
-        })[0];
-        this.maxValue = max;
-      } else {
-        this.provinceList.map((item) => {
-          item.value = 0;
-        });
+    }
+  }
+
+  // v2：有匹配数据时取最大值做 visualMap 上限，没有则整张图归零（maxValue 保持上一次的值）
+  if (maxList.length > 0) {
+    maxValue.value = maxList.sort((a, b) => b - a)[0] ?? 200
+  } else {
+    merged.forEach((item) => {
+      item.value = 0
+    })
+  }
+
+  provinceList.value = merged
+  showScatterInGeo()
+}
+
+/** 对齐 v2 showScatterInGeo */
+function showScatterInGeo() {
+  void ensureGeoMap('china').then(() => {
+    withChartDom((dom) => {
+      if (!myChart || myChart.isDisposed()) {
+        myChart = echarts.init(dom)
       }
-      this.showScatterInGeo();
-    },
-    randomData() {
-      return Math.round(Math.random() * 500);
-    },
-    resizeMyChartContainer() {
-      this.myChart.height = 100 + "px"; // 页面一半的大小
-      this.myChart.width = 100 + "px"; // 页面一半的大小
-    },
-    showScatterInGeo() {
-      // 2. 注册可用的地图，只在 geo 组件或者map图表类型中使用
-      this.$echarts.registerMap("china", chinamap);
-      this.myChart = this.$echarts.init(
-        document.getElementById("echart_china")
-      );
-      var option = {
+      const option: EChartsOption = {
         geo: {
-          // 地理坐标系组件,支持在地理坐标系上绘制散点图、线图
-          map: "china",
+          map: 'china',
           aspectScale: 0.75,
           zoom: 1.05,
           top: 10,
           bottom: 10,
         },
-        // tooltip: {
-        //   formatter: "{b}:{c}",
-        // },
         tooltip: {
-          formatter(params, ticket, callback) {
-            // params.data 就是series配置项中的data数据遍历
-            let visitCountRate, uv, uvRate;
-            if (params.data) {
-              visitCountRate = params.data.visitCountRate;
-              uv = params.data.uv;
-              uvRate = params.data.uvRate;
-            } else {
-              visitCountRate = 0;
-              uv = 0;
-              uvRate = 0;
-            }
-            let htmlStr = `
+          formatter(params) {
+            const single = Array.isArray(params) ? params[0] : params
+            const data = single?.data as ProvinceItem | undefined
+            const visitCountRate = data ? data.visitCountRate : 0
+            const uv = data ? data.uv : 0
+            const uvRate = data ? data.uvRate : 0
+            return `
               <div style="padding:10px;">
-                <div style='font-size:14px;'> ${params.name}</div>
+                <div style='font-size:14px;'> ${single?.name}</div>
                 <p style='text-align:left;margin-top:10px;'>
-                  访问次数：${params.value}(占比：${visitCountRate})<br/>
+                  访问次数：${single?.value}(占比：${visitCountRate})<br/>
                   访客数：${uv}(占比：${uvRate})<br/>
                 </p>
               </div>
-               
-              `;
-            return htmlStr;
+            `
           },
-          // backgroundColor:"#ff7f50",//提示标签背景颜色
-          // textStyle:{color:"#fff"} //提示标签字体颜色
         },
-
-        // 省会的位置标注
-        // legend: {
-        //   orient: 'vertical',
-        //   left: 'left',
-        //   data:['']
-        // },
         visualMap: {
           min: 0,
-          max: this.maxValue,
-          left: "10%",
-          top: "bottom",
-          text: ["高", "低"],
+          max: maxValue.value,
+          left: '5%',
+          top: '5%',
+          bottom: '5%',
+          text: ['高'],
           calculable: true,
-          color: ["#2c7be5", "#fff"],
+          /*
+           * v2 写的是已废弃的 `color: ["#2c7be5", "#fff"]`。
+           * 注意两者顺序是**反的**：visualMap.color 是「高 → 低」，inRange.color 是「低 → 高」。
+           * 所以 v2 的含义是 最大值=#2c7be5(蓝) / 最小值=#fff(白)，
+           * 换成 inRange 必须写成 ['#fff', '#2c7be5']，直接照抄数组会把冷热色对调。
+           * v2 其余用 inRange 的地方（regional / visited / collapse-table）写的也都是 ["#fff", "#2c7be5"]，一致。
+           */
+          inRange: { color: ['#fff', '#2c7be5'] },
         },
         series: [
           {
             zoom: 1.05,
             top: 10,
             bottom: 10,
-            map: "china",
-            type: "map",
+            map: 'china',
+            type: 'map',
+            // echarts 6 取消了 itemStyle.normal 这一层，直接平铺
             itemStyle: {
-              normal: {
-                borderColor: "rgba(0, 0, 0, 0.2)",
-                // borderWidth: 1, //边框大小
-                // borderColor: "black",
-                // areaColor: "red", //背景颜色
-              },
-              emphasis: {
+              borderColor: 'rgba(0, 0, 0, 0.2)',
+            },
+            emphasis: {
+              itemStyle: {
                 shadowOffsetX: 0,
                 shadowOffsetY: 0,
                 shadowBlur: 20,
                 borderWidth: 0,
-                shadowColor: "rgba(0, 0, 0, 0.5)",
-                // areaColor: "pink",
+                shadowColor: 'rgba(0, 0, 0, 0.5)',
               },
+              label: { show: false },
             },
-            label: {
-              normal: {
-                show: false,
-              },
-              emphasis: {
-                show: false,
-              },
-            },
-            data: this.provinceList,
+            label: { show: false },
+            data: provinceList.value,
           },
         ],
-      };
-      this.myChart.setOption(option);
-      window.addEventListener("resize", () => {
-        this.myChart.resize();
-      });
-    },
-  },
-};
+      }
+      myChart.setOption(option, true)
+    })
+  })
+}
+
+function handleResize() {
+  if (myChart && !myChart.isDisposed()) myChart.resize()
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  // v2 用匿名函数 addEventListener 且从不移除，这里必须收干净
+  window.removeEventListener('resize', handleResize)
+  myChart?.dispose()
+  myChart = null
+})
+
+defineExpose({ getMapChartsData })
 </script>
+
+<template>
+  <div style="width: 100%; height: 100%">
+    <div ref="chartRef" style="width: 100%; height: calc(100% - 36px)"></div>
+    <div style="margin-top: 6px; font-size: 13px; text-align: center">
+      {{ copyRight }} uses the lP2Location LlTE database for
+      <a
+        href="https://lite.ip2location.com"
+        target="_blank"
+        style="cursor: pointer; color: #2c7be5"
+        >lP geolocation</a
+      >
+    </div>
+  </div>
+</template>

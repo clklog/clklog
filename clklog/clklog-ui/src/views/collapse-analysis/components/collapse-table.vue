@@ -1,42 +1,172 @@
+<script setup lang="ts">
+import { getCurrentInstance, ref } from 'vue'
+import { Search, View } from '@element-plus/icons-vue'
+import dialogCollapase from './dialog.vue'
+import collapseDetail from './collapseDetail-dialog.vue'
+import { copyObj } from '@/utils/copy'
+import { makeTableCellCenterByIndex } from '@/utils/index'
+import { getPageApi } from '@/api/trackingapi/collapse'
+import { useLatestOnly } from '@/composables/useLatestOnly'
+
+/** 崩溃分析下方只有「崩溃日志」（v2 src/views/collapse-analysis/components/collapse-table.vue） */
+
+interface CrashLogRow {
+  logTime?: string
+  appVersion?: string
+  os?: string
+  osVersion?: string
+  model?: string
+  appCrashedReason?: string
+  eventSessionId?: string
+  [key: string]: unknown
+}
+
+type SelectOption = { label: string; id: string }
+
+const proxy = getCurrentInstance()?.proxy
+
+const { next: nextLog, isLatest: isLatestLog } = useLatestOnly()
+
+const loadingRefresh = ref(false)
+const commonParams = ref<Record<string, unknown>>({})
+const activeTab = ref('崩溃日志')
+const version = ref('')
+const channelValue = ref('')
+const pageNum = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
+const currentTime = ref<Array<string | undefined>>([])
+const crashLogList = ref<CrashLogRow[]>([])
+const allChaneList: SelectOption[] = [
+  { label: '全部', id: '' },
+  { label: '安卓', id: '安卓' },
+  { label: '苹果', id: '苹果' },
+]
+
+const collapseDetailRef = ref<{ openErrorLog: (row: CrashLogRow) => void } | null>(null)
+
+// v2 的 tableHeaderColor：第 6 列左对齐，其余居中。
+// element-plus 会对 cell-style 的返回值做 Object.assign，返回字符串会被展开成 {0:'t',...}
+// 并抛 Failed to set an indexed property，所以统一用返回对象的工具函数。
+const tableHeaderColor = makeTableCellCenterByIndex([], [6])
+
+function handleDetailDialog(row: CrashLogRow) {
+  collapseDetailRef.value?.openErrorLog(row)
+}
+
+function getIndex($index: number) {
+  return (pageNum.value - 1) * pageSize.value + $index + 1
+}
+
+function checkApiType(_type: string) {
+  commonParams.value.pageSize = pageSize.value
+  commonParams.value.pageNum = pageNum.value
+  commonParams.value.version = version.value
+  commonParams.value.channel = channelValue.value ? [channelValue.value] : []
+  loadingRefresh.value = true
+  const params = copyObj(commonParams.value)
+  params.startTime = currentTime.value[0]
+  params.endTime = currentTime.value[1]
+  const token = nextLog()
+  getPageApi(params)
+    .then((res) => {
+      if (!isLatestLog(token)) return
+      if (res?.code == 200) {
+        loadingRefresh.value = false
+        const data = (res.data ?? {}) as { total?: number; rows?: CrashLogRow[] }
+        total.value = data.total ?? 0
+        crashLogList.value = data.rows ?? []
+      }
+    })
+    .catch(() => {
+      if (!isLatestLog(token)) return
+      loadingRefresh.value = false
+    })
+}
+
+function paramsEvent(params: Record<string, unknown>) {
+  commonParams.value = copyObj(params)
+  currentTime.value = [
+    params.startTime as string | undefined,
+    params.endTime as string | undefined,
+  ]
+  checkApiType(activeTab.value)
+}
+
+// changSystemEvent 声明了 type 形参却没有用到，实际取的还是当前 tab
+function changSystemEvent() {
+  pageNum.value = 1
+  checkApiType(activeTab.value)
+}
+
+function searchEvent() {
+  pageNum.value = 1
+  checkApiType(activeTab.value)
+}
+
+function handleClear() {
+  checkApiType(activeTab.value)
+}
+
+function handleClick() {
+  pageSize.value = 10
+  pageNum.value = 1
+  checkApiType(activeTab.value)
+}
+
+function handleSizeChange(val: number) {
+  pageNum.value = 1
+  pageSize.value = val
+  checkApiType('崩溃日志')
+}
+
+function handleCurrentChange(val: number) {
+  pageNum.value = val
+  checkApiType('崩溃日志')
+}
+
+// v2 里父组件既调用 this.$refs.collapseTable.paramsEvent(...)，也直接写 this.$refs.collapseTable.pageNum = 1，
+// 所以 pageNum 也要暴露出去（<script setup> 默认对外封闭）
+defineExpose({ pageNum, paramsEvent })
+</script>
+
 <template>
   <div v-loading="loadingRefresh" class="userLoyalty public-hoverItem">
-    <!-- 测试台湾地图展示内容-->
-    <!-- <div ref="map" id="chartOne" style="width: 800px; height: 600px"></div> -->
-    <el-tabs @tab-click="handleClick" v-model="activeTab">
+    <el-tabs v-model="activeTab" @tab-click="handleClick">
       <el-tab-pane label="崩溃日志" name="崩溃日志">
         <div class="tab-warry block-main" style="padding-top: 0">
           <div class="tab-sing">
             <el-input
+              v-model="version"
               class="custom_input"
               placeholder="请输入应用版本"
-              v-model="version"
               style="width: 200px; border-radius: 4px"
-              @keyup.enter.native="searchEvent()"
-              @clear="handleClear"
               clearable
+              @keyup.enter="searchEvent()"
+              @clear="handleClear"
             >
-              <i
-                @click="searchEvent"
-                slot="prefix"
-                class="el-input__icon el-icon-search"
-              ></i>
+              <template #prefix>
+                <el-icon class="el-input__icon" style="cursor: pointer" @click="searchEvent">
+                  <Search />
+                </el-icon>
+              </template>
             </el-input>
             <div class="warry_select">
               <div class="title">操作系统:</div>
               <el-select
-                style="width: 100px"
                 v-model="channelValue"
+                style="width: 100px"
                 class="single_select"
                 placeholder=""
-                @change="changSystemEvent('崩溃日志')"
+                :empty-values="[null, undefined]"
+                @change="changSystemEvent"
               >
                 <el-option
                   v-for="item in allChaneList"
                   :key="item.id"
                   :label="item.label"
                   :value="item.id"
-                >
-                </el-option>
+                />
               </el-select>
             </div>
           </div>
@@ -55,34 +185,22 @@
               <el-table-column
                 label="序号"
                 type="index"
-                width="80"
+                :width="proxy?.$fixedWidth.FwIndex"
                 align="center"
               >
-                <template slot-scope="scope">
+                <template #default="scope">
                   <span v-text="getIndex(scope.$index)"> </span>
                 </template>
               </el-table-column>
-              <el-table-column prop="logTime" label="崩溃时间" width="200">
-              </el-table-column>
-              <el-table-column prop="appVersion" label="应用版本">
-              </el-table-column>
-              <el-table-column prop="os" label="操作系统"> </el-table-column>
-              <el-table-column prop="osVersion" label="操作系统版本">
-              </el-table-column>
+              <el-table-column prop="logTime" label="崩溃时间" width="200" />
+              <el-table-column prop="appVersion" label="应用版本" />
+              <el-table-column prop="os" label="操作系统" />
+              <el-table-column prop="osVersion" label="操作系统版本" />
 
-              <el-table-column
-                prop="model"
-                label="设备型号"
-                :show-overflow-tooltip="true"
-                min-width="200"
-              >
-              </el-table-column>
-              <el-table-column
-                prop="appCrashedReason"
-                width="250"
-                label="崩溃详情信息"
-              >
-                <template slot-scope="{ row }">
+              <el-table-column prop="model" label="设备型号" show-overflow-tooltip min-width="200" />
+              <el-table-column prop="appCrashedReason" width="250" label="崩溃详情信息">
+                <!-- v2 这里注释掉了 :show-overflow-tooltip="true" -->
+                <template #default="{ row }">
                   <div
                     style="
                       display: flex;
@@ -105,23 +223,15 @@
                     >
                       {{ row.appCrashedReason }}
                     </div>
-                    <i
-                      v-if="row.appCrashedReason"
-                      class="el-icon-view"
-                      style="color: #2c7be5; cursor: pointer"
-                    ></i>
+                    <el-icon v-if="row.appCrashedReason" style="color: #2c7be5; cursor: pointer">
+                      <View />
+                    </el-icon>
                   </div>
                 </template>
               </el-table-column>
               <el-table-column prop="eventSessionId" width="325" label="会话ID">
-                <template slot-scope="{ row }">
-                  <div
-                    style="
-                      display: flex;
-                      justify-content: center;
-                      position: relative;
-                    "
-                  >
+                <template #default="{ row }">
+                  <div style="display: flex; justify-content: center; position: relative">
                     <div
                       style="
                         text-align: left;
@@ -136,18 +246,7 @@
                       {{ row.eventSessionId }}
                     </div>
 
-                    <!-- <i
-                      @click="copyRowId(row.eventSessionId)"
-                      class="el-icon-document-copy"
-                      style="
-                        width: 13px;
-                        height: 13px;
-                        position: absolute;
-                        right: 0;
-                        cursor: pointer;
-                        color: #2c7be5;
-                      "
-                    ></i> -->
+                    <!-- v2 这里注释掉了一个「复制会话ID」的图标按钮（配套的 copyRowId 方法一并省略） -->
                   </div>
                 </template>
               </el-table-column>
@@ -156,8 +255,8 @@
 
           <div class="block">
             <el-pagination
+              v-model:current-page="pageNum"
               next-text="下一页"
-              :current-page="pageNum"
               :page-sizes="[10, 20, 30, 40]"
               :page-size="pageSize"
               layout="total, sizes, prev, pager, next, jumper"
@@ -169,262 +268,28 @@
         </div>
       </el-tab-pane>
     </el-tabs>
-    <dialogCollapase ref="dialogCollapase"></dialogCollapase>
-    <collapseDetail ref="collapseDetail"></collapseDetail>
+    <dialogCollapase ref="dialogCollapaseRef" />
+    <collapseDetail ref="collapseDetailRef" />
   </div>
 </template>
 
-<script>
-import echarts from "echarts";
-import taiwan from "echarts/map/json/province/taiwan.json";
-import { copyObj } from "@/utils/copy";
-import { getPageApi } from "@/api/trackingapi/collapse";
-import dialogCollapase from "./dialog";
-import collapseDetail from "./collapseDetail-dialog.vue";
-export default {
-  components: {
-    dialogCollapase,
-    collapseDetail,
-  },
-  data() {
-    return {
-      loadingRefresh: false,
-      pickerBeginOption: {
-        disabledDate(date) {
-          const today = new Date();
-          return date.getTime() > today.getTime();
-        },
-        shortcuts: [
-          {
-            text: "近一周",
-            onClick(picker) {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 7);
-              picker.$emit("pick", [start, end]);
-            },
-          },
-          {
-            text: "近一个月",
-            onClick(picker) {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 30);
-              picker.$emit("pick", [start, end]);
-            },
-          },
-          {
-            text: "近三个月",
-            onClick(picker) {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 90);
-              picker.$emit("pick", [start, end]);
-            },
-          },
-          {
-            text: "近六个月",
-            onClick(picker) {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 180);
-              picker.$emit("pick", [start, end]);
-            },
-          },
-          {
-            text: "近一年",
-            onClick(picker) {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 365);
-              picker.$emit("pick", [start, end]);
-            },
-          },
-        ],
-      },
-      commonParams: {},
-      activeTab: "崩溃日志",
-      version: "",
-      channelValue: "",
-      optionList: [],
-      pageNum: 1,
-      pageSize: 10,
-      selectVal: "",
-      total: 0,
-      currentTime: [],
-      dataSumList: [],
-      crashLogList: [],
-      allChaneList: [
-        { label: "全部", id: "" },
-        { label: "安卓", id: "安卓" },
-        { label: "苹果", id: "苹果" },
-      ],
-    };
-  },
-  mounted() {},
-  methods: {
-    copyRowId(id) {
-      const textarea = document.createElement("textarea");
-      textarea.value = id;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
-      this.$message.success("复制成功！");
-    },
-    initMap() {
-      echarts.registerMap("taiwan", taiwan);
-      const myChart = echarts.init(document.getElementById("chartOne"));
-      var option = {
-        visualMap: {
-          min: 0,
-          max: 1000,
-          realtime: false,
-          calculable: true,
-          inRange: {
-            color: ["#fff", "#2c7be5"],
-          },
-        },
-        tooltip: {
-          // 悬浮框
-          trigger: "item", // 触发条件
-          backgroundColor: "RGBA(136, 123, 135, 0.8)",
-          formatter: "{b}<br/>案件数{c}", // 自定义显示数据
-          textStyle: {
-            color: "#ffffff",
-            fontSize: 8,
-          },
-        },
-        series: [
-          {
-            type: "map",
-            map: "taiwan",
-            zoom: 1.1,
-            label: {
-              show: true, // 显示
-              textStyle: {
-                fontSize: 8,
-                position: "insideTop",
-              },
-            },
-            itemStyle: {
-              normal: {
-                borderColor: "rgba(0, 0, 0, 0.2)",
-              },
-              emphasis: {
-                shadowOffsetX: 0,
-                shadowOffsetY: 0,
-                shadowBlur: 20,
-                borderWidth: 0,
-                shadowColor: "rgba(0, 0, 0, 0.5)",
-              },
-            },
-            // 数据
-            data: [
-              { name: "台北市", value: 100 },
-              { name: "高雄市", value: 200 },
-              // ... 其他市县数据
-            ],
-          },
-        ],
-      };
-      myChart.setOption(option);
-    },
-    tableHeaderColor({ row, column, rowIndex, columnIndex }) {
-      if (columnIndex === 6) {
-        return "text-align:left";
-      } else {
-        return "text-align:center";
-      }
-    },
-    handleDetailDialog(row) {
-      this.$refs.collapseDetail.openErrorLog(row);
-    },
-    handleRowClick(row) {
-      this.$refs.dialogCollapase.openDialogEvent(row, this.commonParams);
-    },
-    getIndex($index) {
-      return (this.pageNum - 1) * this.pageSize + $index + 1;
-    },
-    paramsEvent(params) {
-      this.commonParams = copyObj(params);
-      this.currentTime = [params.startTime, params.endTime];
-      this.checkApiType(this.activeTab);
-    },
-    changSystemEvent(type) {
-      this.checkApiType(this.activeTab);
-    },
-    searchEvent() {
-      this.checkApiType(this.activeTab);
-    },
-    handleClear() {
-      this.checkApiType(this.activeTab);
-    },
-    checkDatePick(time) {
-      this.checkApiType(this.activeTab);
-    },
-    checkApiType(type) {
-      this.commonParams.pageSize = this.pageSize;
-      this.commonParams.pageNum = this.pageNum;
-      this.commonParams.version = this.version;
-      this.commonParams.channel = this.channelValue ? [this.channelValue] : [];
-      this.loadingRefresh = true;
-      if (type == "数据汇总") {
-      } else {
-        let params = copyObj(this.commonParams);
-        params.startTime = this.currentTime[0];
-        params.endTime = this.currentTime[1];
-        getPageApi(params)
-          .then((res) => {
-            if (res.code == 200) {
-              this.loadingRefresh = false;
-              this.total = res.data.total;
-              this.crashLogList = res.data.rows;
-            }
-          })
-          .catch(() => {
-            this.loadingRefresh = false;
-          });
-      }
-    },
-    handleClick(val) {
-      this.pageSize = 10;
-      this.pageNum = 1;
-      this.checkApiType(this.activeTab);
-    },
-    handleSizeChange(val) {
-      this.pageNum = 1;
-      this.pageSize = val;
-      this.checkApiType("崩溃日志");
-    },
-    handleCurrentChange(val) {
-      this.pageNum = val;
-      this.checkApiType("崩溃日志");
-    },
-  },
-};
-</script>
-
 <style lang="scss" scoped>
-::v-deep {
-  @import "~@/styles/components/el-pagination.scss";
-  // 自定义选中样式
-  .el-tabs__item.is-active {
-    background: #f9fafd !important;
-  }
-  .el-tabs__active-bar {
-    background: #fff;
-  }
+// v2 这里在 ::v-deep 块内 @import 了 el-pagination.scss，v3 已在 src/styles/index.scss 全局引入，
+// 且 sass 不允许 @use 出现在嵌套块内（会整页编译失败），这里不再重复引入。
+:deep() {
   // 设置input
   .el-input__inner {
     font-size: 11px;
   }
+
   .custom_input {
     margin-right: 20px;
   }
+
   .el-button--medium {
     padding: 0 20px;
   }
+
   .el-input--medium .el-input__inner {
     height: 32px;
     line-height: 32px;
@@ -433,29 +298,47 @@ export default {
   .el-input--medium .el-input__icon {
     line-height: 32px;
   }
+
   // end
+
+  .el-tabs {
+    --el-tabs-header-height: 65px;
+  }
 
   .el-tabs__header {
     background-color: #f9fafd;
-    margin: 0 0;
+    margin: 0;
     border-radius: 6px 6px 0 0;
   }
+
+  // v2 选中项与页签条同色，避免 Element Plus 默认的白底色块和蓝色文字
   .el-tabs__item.is-active {
-    background-color: #fff;
+    background: #f9fafd !important;
     border-radius: 6px 0 0 0;
+    color: #4d4d4d !important;
   }
+
+  .el-tabs__item:hover {
+    color: #4d4d4d;
+  }
+
+  .el-tabs__active-bar {
+    background: #fff;
+  }
+
   .el-tabs__nav-wrap::after {
     background-color: #fff;
   }
+
   .el-tabs__item {
-    padding: 0 0;
+    padding: 0 !important;
     width: 130px;
     height: 65px;
     line-height: 65px;
     text-align: center;
     font-size: 15px;
     font-weight: bold;
-    color: #4d4d4d;
+    color: #4d4d4d !important;
   }
 
   .single_select .el-input__inner {
@@ -478,33 +361,41 @@ export default {
     line-height: 30px;
     cursor: pointer;
   }
+
   // 日历样式start
   .el-range-editor--medium .el-range-input {
     font-size: 13px;
   }
+
   .el-date-editor .el-range__icon {
     font-size: 13px;
     line-height: 24px;
   }
+
   .el-range-editor--medium .el-range-separator {
     font-size: 13px;
     line-height: 24px;
   }
 }
+
 .userLoyalty {
   margin: 20px;
   background: #fff;
   border-radius: 6px !important;
+
   .tab-warry {
     min-height: 500px;
+
     .tab-sing {
       display: flex;
       margin: 20px 0;
       justify-content: flex-end;
     }
+
     .table-block {
       min-height: 400px;
     }
+
     .warry_select {
       display: flex;
       border: 1px solid #d5dfed;
@@ -513,6 +404,7 @@ export default {
       min-height: 30px;
       margin-right: 20px;
       width: 153px;
+
       .title {
         font-size: 12px;
         color: #4d4d4d;

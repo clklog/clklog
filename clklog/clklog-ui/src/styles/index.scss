@@ -1,26 +1,89 @@
-@import "./variables.scss";
-@import "./mixin.scss";
-@import "./transition.scss";
-@import "./element-ui.scss";
-@import "./element-ui-tracking.scss";
-@import "./sidebar.scss";
-@import "./btn.scss";
-@import "./components/element-unifystyle.scss";
-@import "./components/public-style.scss";
-@import "./components/custom-color.scss";
-@import "./components/element-unify-style.scss"; //filterbar统一样式
+@use './variables.scss' as *;
+@use './transition.scss';
+@use './sidebar.scss' as *;
+@use './components/custom-radio.scss';
+@use './components/public-style.scss';
+@use './components/custom-select.scss';
+@use './components/el-pagination.scss';
 
-body {
-  height: 100%;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-  font-family: Helvetica Neue, Helvetica, PingFang SC, Hiragino Sans GB,
-    Microsoft YaHei, Arial, sans-serif;
+p {
+  margin: 0;
+  padding: 0;
+  white-space: nowrap;
 }
 
-label {
-  font-weight: 700;
+// 全局 p 禁折行会把 ElMessageBox 提示截断（如漏斗书签「模型已改变」弹窗）
+.el-message-box__message,
+.el-message-box__message p {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.el-message-box {
+  max-width: min(480px, 90vw);
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+/**
+ * 主题色对齐 v2（element-variables.scss 的 $--color-primary: #2c7be5）。
+ * 必须写在 :root 上：element-plus 的 dist/index.css 就是 :root 选择器，
+ * 写 html 选择器优先级更低（0,0,1 < 0,1,0），覆盖不生效，按钮会退回默认的 #409eff。
+ * light-3 ~ light-9 / dark-2 是 element-plus 单独写死的派生色，不会跟着主色自动变，这里一并给出。
+ */
+:root {
+  --el-color-primary: #2c7be5;
+  --el-color-primary-rgb: 44, 123, 229;
+  --el-color-primary-light-3: #5a97eb;
+  --el-color-primary-light-5: #95bdf2;
+  --el-color-primary-light-7: #d0daf9;
+  --el-color-primary-light-8: #d5e5fb;
+  --el-color-primary-light-9: #eaf2fd;
+  --el-color-primary-dark-2: #2362b7;
+
+  /*
+   * 控件尺寸档位：把 element-plus 的 small 从 24px 抬到 30px。
+   *
+   * 两个库的尺寸刻度不是一一对应的：
+   *   element-ui   medium 36px / small 32px / mini 28px
+   *   element-plus large  40px / default 32px / small 24px
+   * v2 里绝大多数筛选栏、弹窗表单写的是 size="mini"(28px) 或 size="small"(32px)，
+   * 迁到 v3 后都只能落到 element-plus 的 small —— 也就是 24px。
+   * 结果是输入框、日期控件、下拉框被压扁，和同一行里固定 30px 的
+   * .check_item / .zc_btn / .zc_btn_default 对不齐
+   *（/sysManage/appManage 的表单、/authManage/user 的搜索栏都是这么矮下去的）。
+   *
+   * 取 30px：既落在 v2 mini(28) 与 small(32) 之间，也正是本项目自定义控件
+   *（.check_item、.zc_btn、各 filterBar 里写死的 height: 30px）一直在用的高度，
+   * 这样一行里的控件天然就齐了，不用再逐个组件补 height。
+   *
+   * 注意：element-plus 只有 input / range-editor / input-tag 这几处读这个变量，
+   * 按钮和下拉框的 small 高度是写死的，下面两条单独补。
+   */
+  --el-component-size-small: 30px;
+}
+
+/*
+ * 按钮的 small 高度在 element-plus 里是 `.el-button--small { --el-button-size: 24px }`，
+ * 写死的值，不走上面那个变量，得单独抬。
+ */
+.el-button--small {
+  --el-button-size: 30px;
+}
+
+/*
+ * 下拉框同理：`.el-select--small .el-select__wrapper { min-height: 24px }`。
+ * 用 min-height 而不是 height，是因为 multiple 的 el-select 要靠它跟着 tag 行数撑高。
+ */
+.el-select--small .el-select__wrapper {
+  min-height: 30px;
 }
 
 html {
@@ -28,28 +91,80 @@ html {
   box-sizing: border-box;
 }
 
-#app {
+body {
   height: 100%;
+  font-family:
+    Helvetica Neue,
+    Helvetica,
+    PingFang SC,
+    Hiragino Sans GB,
+    Microsoft YaHei,
+    Arial,
+    sans-serif;
+  font-size: $font-size-medium;
+  color: $black;
+  background: #f5f7fa;
 }
-// 重置和刷新按钮样式统一
+
+#app {
+  height: 100vh;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: inherit;
+}
+
+// 刷新 / 重置按钮，来源 v2 src/styles/index.scss:66-73。
+// v2 是 position: fixed + right: 20px —— 贴在视口右侧，和吸顶的筛选条一起停在 Navbar 下方；
+// v3 之前改成了 relative + margin-left: auto，按钮会跟着筛选条内容流走位。
 .tabBarBtn {
   display: flex;
   position: fixed;
-  right: 30px;
-  width: 160px;
+  right: 20px;
+  min-width: 150px;
   z-index: 1000;
 }
+
+// 以下三条来源 v2 src/styles/index.scss:74-83，v3 原先只迁了 .tabBarBtn 本体，
+// 缺子规则会让 analysisBar / bookMark / 元数据等页面的刷新、重置按钮宽度不一致
 .tabBarBtn .el-loading-spinner {
   margin-top: -6px;
 }
+
 .tabBarBtn .refresh {
   width: 70px;
 }
+
 .tabBarBtn .reset {
   width: 70px;
-  margin-left: 20px;
+  margin-left: 10px;
 }
-// 共用自定义样式
+
+// 单选按钮组（按时/按日/按周/按月 这类）的内边距。
+// v2 用 size="mini"，element-ui 的 .el-radio-button--mini 是 padding: 7px 15px；
+// v3 换成 element-plus 的 size="small"，默认是 padding: 5px 11px。
+// 组件里普遍还会把 .el-radio-button__inner 的 height 锁成 30px，
+// inner 是 inline-block + box-sizing: border-box + line-height: 1，
+// 上内边距小 2px 文字就整体上浮，看起来没居中；左右少 4px 按钮也更窄。
+// 小尺寸 radio 内边距 7px 15px；组件内 :deep() 可覆盖（如 filterBar 9px 15px）
+.el-radio-button--small .el-radio-button__inner {
+  padding: 7px 15px;
+}
+
+// 数字输入框宽度，来源 v2 src/styles/index.scss:48
+// ups 的属性规则/行为规则/序列卡片里的数字输入框都用它
+.input_number_width {
+  width: 100px;
+}
+
+// 来源 v2 src/styles/index.scss:86（元数据上传弹窗等的说明文案）
 .zc_explain_tip {
   font-size: 14px;
   font-weight: 400;
@@ -57,46 +172,48 @@ html {
   color: #4d4d4d;
   letter-spacing: 1px;
 }
-.zc_btn {
-  z-index: 99;
-  height: 30px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  color: #fff !important;
-  font-size: 13px;
-  background-color: #2c7be5 !important;
-}
-.zc_btn_default {
-  height: 30px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  font-size: 13px;
+
+// 来源 v2 src/styles/index.scss:116、121（模板下载链接）
+.zc_downTip {
+  border-bottom: 1px solid #ccd1d4;
+  cursor: pointer;
   color: #2c7be5;
-  border: 1px solid #2c7be5;
 }
 
-// 原生table自定义样式
+.zc_downTip:hover {
+  color: #6ba3ed !important;
+}
+
+// 来源 v2 src/styles/index.scss:124（上传中的 loading 尺寸）
+.zc_loading_upload .el-loading-spinner .circular {
+  height: 30px;
+  width: 30px;
+  margin-top: 5px;
+}
+
+// 「名词解释」表格，来源 v2 src/styles/index.scss:137
+// 活跃用户 / 沉默用户 / 留存用户等页面底部的说明表格全靠它
 .customTable {
   .tdStyle {
     display: flex;
     text-align: center;
     justify-content: center;
+
     .setPadding {
       margin-left: 14px;
     }
   }
-  // tr:nth-child(2n+3){
-  //   // background-color: #f7fafe;
-  // 	} //不同行换色
+
   table {
     border-radius: 6px;
     border-color: rgba(247, 247, 247, 0.39);
   }
+
   table th {
     font-weight: 500;
     color: #4d4d4d;
+    height: 40px;
+    text-align: center;
   }
 
   td:nth-child(1) {
@@ -106,6 +223,7 @@ html {
     line-height: 25px;
     color: #4d4d4d;
   }
+
   table tr {
     text-align: center;
     font-size: 13px;
@@ -113,10 +231,7 @@ html {
     line-height: 25px;
     color: #4d4d4d;
   }
-  table th {
-    height: 40px;
-    text-align: center;
-  }
+
   table td {
     color: #4d4d4d;
     height: 40px;
@@ -126,333 +241,437 @@ html {
   table tr:first-child th:first-child {
     border-top-left-radius: 6px;
   }
+
   table tr:first-child th:last-child {
     border-top-right-radius: 6px;
   }
+
   table tr:last-child td:first-child {
     border-bottom-left-radius: 6px;
   }
+
   table tr:last-child td:last-child {
     border-bottom-right-radius: 6px;
   }
 }
-// ---end----
 
-*,
-*:before,
-*:after {
-  box-sizing: inherit;
+// 指标下拉的无边框样式，来源 v2 src/styles/element-ui.scss:145
+// 注意：element-plus 把边框移到了 .el-input__wrapper，这里同时兼容两种结构
+.appli-select-style {
+  // element-plus 2.5 起 el-select 不再复用 el-input，边框是 .el-select__wrapper 的 inset box-shadow，
+  // 且 hover / focus 各有一条覆盖规则；只写 .el-input__wrapper 的话这个下拉仍然带边框，
+  // 外层「指标」方框里就会出现里外两层框（v2 只有外层那一层）。
+  .el-select__wrapper,
+  .el-select__wrapper.is-focused,
+  .el-select__wrapper.is-hovering:not(.is-focused) {
+    box-shadow: none !important;
+    background-color: transparent !important;
+    min-height: 28px !important;
+    padding-left: 10px !important;
+  }
+
+  .el-input__wrapper {
+    box-shadow: none !important;
+    background-color: transparent !important;
+    padding-left: 10px !important;
+  }
+
+  .el-input__inner {
+    border: none !important;
+    transform: scale(0.9);
+    height: 30px !important;
+    line-height: 30px !important;
+    padding-left: 10px !important;
+  }
+
+  .el-input__suffix {
+    height: 30px !important;
+    display: flex;
+    align-items: center;
+  }
+
+  .el-input__icon {
+    line-height: 30px !important;
+  }
 }
 
-.no-padding {
-  padding: 0px !important;
+// 行为轨迹的事件详情抽屉：抽屉 append-to-body 后 scoped 选择器打不到，必须放全局
+// （v2 写在组件的 ::v-deep 里，实际一直没生效）
+.seq-detail-drawer .el-drawer__body {
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
 }
 
-.padding-content {
-  padding: 4px 0;
+.zc_btn {
+  z-index: 99;
+  height: 30px;
+  padding: 0 15px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #fff !important;
+  font-size: 13px;
+  background-color: #2c7be5 !important;
 }
 
-a:focus,
-a:active {
-  outline: none;
+.zc_btn_default {
+  z-index: 99;
+  height: 30px;
+  padding: 0 15px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 13px;
+  color: #2c7be5;
+  border: 1px solid #2c7be5;
 }
 
-a,
-a:focus,
-a:hover {
-  cursor: pointer;
-  color: inherit;
-  text-decoration: none;
+.public_border_color {
+  border: 1px solid #d8e2ef;
 }
 
-div:focus {
-  outline: none;
+/*
+ * 区间日期选择器（type="daterange" 等）被 flex 容器拉长的问题。
+ *
+ * element-ui 的日期控件根元素是 <input class="el-date-editor el-input__inner">，
+ * 宽度就是 width，不参与 flex 伸缩。
+ * element-plus 的区间选择器根元素变成了 `.el-date-editor.el-range-editor.el-input__wrapper`，
+ * 而 EP 给 `.el-input__wrapper` 设了 `flex-grow: 1`
+ *（那条是给「wrapper 嵌在 .el-input 内部」用的，让它填满输入框）。
+ * 各 filterBar 的 .first_line / 弹窗筛选条都是 display:flex，日期控件正好是直接子项，
+ * 于是 flex-grow:1 让它无视 `style="width: 250px"` 一路撑开
+ *（实测 250px 被拉到 750px，后面的控件被挤走）。
+ *
+ * 这里只把「区间」选择器的 flex-grow 归零，保持 width / --el-date-editor-width 生效；
+ * 普通 el-input 的 .el-input__wrapper 不带 .el-range-editor，不受影响；
+ * 未写 width 的区间控件会回落到 EP 的 --el-date-editor-width: 350px，
+ * 与 element-ui 的 `.el-date-editor--daterange { width: 350px }` 一致。
+ * 个别确实要伸缩的，在行内写 flex 即可覆盖本规则。
+ */
+.el-range-editor.el-input__wrapper {
+  flex-grow: 0;
 }
 
-.fr {
-  float: right;
+/*
+ * 没写宽度的 el-select 被拉满的问题（全项目 67 处，分布在 33 个文件）。
+ *
+ * element-ui：`.el-select { display: inline-block }` 且**没有 width**，
+ *   收缩到内容宽；内部是 .el-input > input.el-input__inner，
+ *   百分比宽度在收缩计算里回落到 <input> 的固有宽度（size=20）。
+ *   实测这套结构在 14px 字号下稳定渲染为 206px —— 这就是 v2 里这 67 处的实际宽度。
+ * element-plus：`.el-select { --el-select-width: 100%; width: var(--el-select-width) }`，
+ *   直接撑满父容器。
+ *
+ * 后果不止是选择器自己变宽：自定义分析的条件行是 display:flex，
+ * 属性选择器撑满后会把后面的运算符、取值框、日期控件一起挤掉，
+ * 「在 … 到 … 之间」被迫折行 —— 一个根因造成一整行错乱。
+ *
+ * 这里把默认宽度还原成 element-ui 的表现。只改变量不改 width，
+ * 所以任何行内 style="width: …"、min-width、或组件自己的 :deep(.el-select) 覆盖都仍然优先。
+ */
+.el-select {
+  --el-select-width: 206px;
 }
 
-.fl {
-  float: left;
-}
 
-.pr-5 {
-  padding-right: 5px;
-}
-
-.pl-5 {
-  padding-left: 5px;
-}
-
-.block {
+.el-row {
   display: block;
-}
+  position: relative;
 
-.pointer {
-  cursor: pointer;
-}
+  // element-ui 的 clearfix：行是块级的，内部浮动的列不清除的话行高会塌成 0
+  &::before,
+  &::after {
+    content: '';
+    display: table;
+  }
 
-.inlineBlock {
-  display: block;
-}
-
-.clearfix {
-  &:after {
-    visibility: hidden;
-    display: block;
-    font-size: 0;
-    content: " ";
+  &::after {
     clear: both;
-    height: 0;
   }
 }
 
-aside {
-  background: #eef1f6;
-  padding: 8px 24px;
-  margin-bottom: 20px;
-  border-radius: 2px;
-  display: block;
-  line-height: 32px;
-  font-size: 16px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
-    Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
-  color: #2c3e50;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  a {
-    color: #337ab7;
-    cursor: pointer;
-
-    &:hover {
-      color: rgb(32, 160, 255);
-    }
-  }
-}
-
-//main-container全局样式
-.app-container {
-  padding: 20px;
-}
-
-.components-container {
-  margin: 30px 50px;
-  position: relative;
-}
-
-.pagination-container {
-  margin-top: 30px;
-}
-
-.text-center {
-  text-align: center;
-}
-
-.sub-navbar {
-  height: 50px;
-  line-height: 50px;
-  position: relative;
+.el-row > [class*='el-col-'] {
+  float: left;
   width: 100%;
-  text-align: right;
-  padding-right: 20px;
-  transition: 600ms ease position;
-  background: linear-gradient(
-    90deg,
-    rgba(32, 182, 249, 1) 0%,
-    rgba(32, 182, 249, 1) 0%,
-    rgba(33, 120, 241, 1) 100%,
-    rgba(33, 120, 241, 1) 100%
-  );
+}
 
-  .subtitle {
-    font-size: 20px;
-    color: #fff;
-  }
 
-  &.draft {
-    background: #d0d0d0;
-  }
+.el-radio-group {
+  display: inline-block;
+  line-height: 1;
+  vertical-align: middle;
+}
 
-  &.deleted {
-    background: #d0d0d0;
+.single_select {
+  .el-select__wrapper,
+  .el-select__wrapper.is-focused,
+  .el-select__wrapper.is-hovering:not(.is-focused) {
+    box-shadow: none;
+    background-color: transparent;
+    border-radius: 0;
+    font-size: 12px;
+    padding-left: 10px;
   }
 }
 
-.link-type,
-.link-type:focus {
-  color: #337ab7;
-  cursor: pointer;
 
-  &:hover {
-    color: rgb(32, 160, 255);
-  }
+.el-table thead {
+  font-size: 13px !important;
+  font-weight: 400;
 }
 
-.filter-container {
-  padding-bottom: 10px;
-
-  .filter-item {
-    display: inline-block;
-    vertical-align: middle;
-    margin-bottom: 10px;
-  }
-}
-.public-tableHead {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 25px;
-  color: #4d4d4d;
-  margin-bottom: 20px;
-}
-
-//refine vue-multiselect plugin
-.multiselect {
+// v2 是 16px；element-plus 默认 23px
+.el-table .cell {
   line-height: 16px;
 }
 
-.multiselect--active {
-  z-index: 1000 !important;
+// 展开行内容行高与内边距，避免属性行之间过于紧凑、内容贴边
+.el-table__expanded-cell {
+  line-height: 20px;
+  padding: 25px !important;
 }
-.overItem {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 30px;
-  white-space: nowrap;
+
+// 自定义"仅底部边框"输入框样式，适配 Element Plus 的 .el-input__wrapper / .el-textarea__inner
+.gm-input-01 .el-input__wrapper {
+  border: none !important;
+  border-bottom: 1px solid #dcdfe6 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  background: transparent;
+  align-items: flex-end;
 }
-.block-main {
-  overflow: hidden;
+
+.gm-input-01 .el-textarea__inner {
+  border: none !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid #dcdfe6 !important;
+  border-radius: 0 !important;
+  background: transparent;
+  padding: 0 !important;
+  resize: none;
+  line-height: 24px;
+}
+
+// inline form-item 标签与输入框垂直居中对齐
+// Element Plus 默认 .el-form-item__label { align-items: flex-start }，导致标签文字偏上
+.el-form--inline .el-form-item {
+  align-items: center;
+}
+.el-form-item__label {
+  color: #606266;
+  font-weight: 700 !important;
+}
+
+// 排序箭头，来源 v2 element-unifystyle.scss:17-25
+.el-table .caret-wrapper {
+  height: 15px;
+}
+
+.el-table .sort-caret.descending {
+  bottom: -4px;
+}
+
+.el-table .sort-caret.ascending {
+  top: -3px;
+}
+
+// 行 hover 底色与边框色，来源 v2 element-unify-style.scss:5-16
+// element-plus 的 hover 规则选择器是 td.el-table__cell，v2 写的 td 依然能命中，且这里带 !important
+.el-table--enable-row-hover .el-table__body tr:hover > td {
+  background-color: #eef4fd !important;
+}
+
+.el-table--border {
+  border-color: #d8e2ef !important;
+}
+
+.el-table::before,
+.el-table--group::after,
+.el-table--border::after {
+  content: '';
+  position: absolute;
+  background-color: #d8e2ef;
+  z-index: 1;
+}
+
+// 单选统一成深蓝，来源 v2 element-unify-style.scss:20-28
+.el-radio {
+  color: #194580;
+}
+
+.el-radio__input.is-checked + .el-radio__label {
+  color: #194580 !important;
+}
+
+.el-radio-button__inner {
+  color: #194580;
+}
+
+.el-radio-button__original-radio:disabled + .el-radio-button__inner {
+  border-color: #d8e2ef;
+}
+
+.el-dialog {
+  padding: 0;
+}
+
+.el-dialog__header {
+  padding: 20px 20px 10px;
+}
+
+.el-dialog__body {
+  padding: 30px 20px;
+}
+
+.el-dialog__footer {
+  padding: 10px 20px 20px;
+}
+
+.public_font_color {
+  color: #194580 !important;
+}
+
+.filterbar-tab-right {
+  margin-right: 12px;
+}
+
+/*
+ * tree-select 下拉 header 里的「用户属性 / 用户标签」等 tab。
+ * popper teleport 到 body，组件 scoped 选不中；细线框 1px，对齐 v2。
+ */
+/*
+ * tree-select 下拉：
+ * tab 超出时只在 header 内横滑，且不露横向滚动条；
+ * 禁止把宽度撑给外层 el-scrollbar（否则会出现整层难看的横向条）。
+ */
+.el-tree-select__popper.el-select__popper {
+  max-width: 250px;
   box-sizing: border-box;
-  padding: 25px 25px;
-  background-color: #fff;
-  .block-head {
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    position: relative;
-    margin-bottom: 17px;
-    // 首页一级标题字体设置
-    .block-title {
-      display: flex;
-      font-weight: 600;
-      font-size: 15px;
-      line-height: 33px;
-      color: #4d4d4d;
-    }
-    .block-head-icon {
-      display: flex;
-      box-sizing: content-box;
-      margin-left: auto;
-      text-align: right;
-      color: #acaaaa;
-      font-size: 16px;
-      cursor: pointer;
-      img:hover {
-        content: url("../assets/images/hover-icon.png");
-      }
-    }
-  }
+  overflow-x: hidden !important;
 }
-// 首页块内表格
-.block-index-form {
-  .form-list-page {
-    width: clas(100% -20px);
-    display: flex;
-    flex-direction: column;
-    .header-text {
-      padding-right: 10px;
-      width: 60%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 30px;
-      white-space: nowrap;
-    }
-    .form-list-header {
-      display: flex;
-      .header-name {
-        width: 20%;
-        justify-content: flex-end;
-        height: 30px;
-        display: flex;
-        align-items: center;
-      }
-      .w156 {
-        font-size: 14px;
-        color: #768fa1;
-      }
-    }
-    .form-list-record {
-      .lettSpace {
-        margin-top: 10px;
-      }
-      display: flex;
-      .form-list-item {
-        width: 20%;
-        justify-content: flex-end;
-        height: 30px;
-        display: flex;
-        align-items: center;
-      }
-      .w157 {
-        color: #555353;
-        font-size: 13px;
-        line-height: 30px;
-      }
-      .w159 {
-        color: #555353;
-        font-size: 13px;
-        line-height: 14px;
-        color: #3a98e6;
-      }
-      .w158 {
-        color: #555353;
-        font-size: 13px;
-        line-height: 30px;
-        // font-weight: bold;
-      }
-    }
+
+.el-tree-select__popper .el-scrollbar__wrap,
+.el-tree-select__popper .el-select-dropdown__wrap {
+  overflow-x: hidden !important;
+}
+
+.el-tree-select__popper .el-scrollbar__bar.is-horizontal {
+  display: none !important;
+}
+
+.el-tree-select__popper .el-select-dropdown__header,
+.el-tree-select__popper .custom-header {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  /* 不要 overflow:hidden —— 会把 tab 上下裁掉，看起来像高度不对 */
+  min-height: 36px;
+  padding: 2px 0;
+  overflow-x: hidden;
+  overflow-y: visible;
+  box-sizing: border-box;
+}
+
+.el-tree-select__popper .el-tree {
+  max-height: 200px;
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  &::-webkit-scrollbar {
+    width: 3px;
+    height: 3px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(144, 147, 153, 0.35);
+    border-radius: 2px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
   }
 }
 
-// 流量基础指标多选checkbox统一样式
-.flow-indicator {
-  min-height: 58px;
-  border: 1px solid #f0f0f5;
-  border-radius: 6px;
+.el-tree-select__popper .custom_tabs.el-radio-group {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-height: 28px;
   box-sizing: border-box;
-  .setSpace {
-    margin-top: 2px !important;
-    margin-bottom: 12px;
+  /* 临时露出细横向条，方便验收溢出效果；确认后可再藏掉 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: #fff;
+
+  &::-webkit-scrollbar {
+    width: 3px;
+    height: 3px;
   }
-  .flow-item {
-    display: flex;
-    margin-top: 12px;
-    margin-left: 10px;
-    .flow-title {
-      white-space: nowrap;
-      box-sizing: border-box;
-      margin-right: 21px;
-      font-size: 12px;
-      font-weight: 400;
-      line-height: 30px;
-      color: #4d4d4d;
-    }
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(144, 147, 153, 0.35);
+    border-radius: 2px;
   }
-  .check_item {
-    background-color: #ffffff;
-    margin-left: 20px;
-    height: 40px;
-    border-radius: 4px;
-    border: 1px solid #eee;
-    display: flex;
-    align-items: center;
-    span {
-      font-size: 14px;
-      padding: 0 10px;
-    }
-    .checkBoxStyle {
-      margin-right: 10px;
-    }
+  &::-webkit-scrollbar-track {
+    background: transparent;
   }
+}
+
+.el-tree-select__popper .custom_tabs.el-radio-group .el-radio-button {
+  height: auto;
+  flex-shrink: 0;
+  margin: 4px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.el-tree-select__popper .custom_tabs.el-radio-group .el-radio-button__inner {
+  /* 1px 浅灰，对齐项目其它控件（#d8e2ef）；!important 压过 EP 连体按钮的 border-left:0 */
+  border: 1px solid #d8e2ef !important;
+  border-radius: 4px !important;
+  padding: 0 6px;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  height: 20px;
+  line-height: 18px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.el-tree-select__popper .custom_tabs.el-radio-group .el-radio-button:last-child .el-radio-button__inner,
+.el-tree-select__popper .custom_tabs.el-radio-group .el-radio-button:first-child .el-radio-button__inner {
+  border-radius: 4px;
+}
+
+.el-tree-select__popper .custom_tabs.el-radio-group .el-radio-button.is-active .el-radio-button__inner,
+.el-tree-select__popper
+  .custom_tabs.el-radio-group
+  .el-radio-button__original-radio:checked
+  + .el-radio-button__inner {
+  color: #fff !important;
+  background-color: #2c7be5 !important;
+  border-color: #2c7be5 !important;
+  box-shadow: none !important;
+}
+
+/*
+ * EP 默认 .el-select-dropdown__item.is-selected { font-weight: bold }，
+ * tree-select 选中项会显得偏粗；对齐 v2 用常规字重。
+ */
+.el-tree-select__popper .el-select-dropdown__item.is-selected,
+.el-tree-select__popper .el-tree-node.is-current .el-select-dropdown__item,
+.el-tree-select__popper .el-tree-node__label {
+  font-weight: 400 !important;
+}
+
+.el-dialog__headerbtn{
+  top: 0 !important;
+}
+.el-input-number__increase, .el-input-number__decrease{
+  height: 28px !important;
 }

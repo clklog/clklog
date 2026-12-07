@@ -8,6 +8,7 @@
     {
       "provinceCode": "110000",
       "provinceName": "北京",
+      "country": "中国",
       "provinceType": 1,
       "cities": [
         {
@@ -121,6 +122,7 @@
     {
       "provinceCode": "120000",
       "provinceName": "天津",
+      "country": "中国",
       "provinceType": 1,
       "cities": [
         {
@@ -234,6 +236,7 @@
     {
       "provinceCode": "130000",
       "provinceName": "河北",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -1244,6 +1247,7 @@
     {
       "provinceCode": "140000",
       "provinceName": "山西",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -1986,10 +1990,10 @@
         }
       ]
     },
-
     {
       "provinceCode": "210000",
       "provinceName": "辽宁",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -2679,6 +2683,7 @@
     {
       "provinceCode": "220000",
       "provinceName": "吉林",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -3098,6 +3103,7 @@
     {
       "provinceCode": "310000",
       "provinceName": "上海",
+      "country": "中国",
       "provinceType": 1,
       "cities": [
         {
@@ -3216,6 +3222,7 @@
     {
       "provinceCode": "320000",
       "provinceName": "江苏",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -3922,6 +3929,7 @@
     {
       "provinceCode": "330000",
       "provinceName": "浙江",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -4522,6 +4530,7 @@
     {
       "provinceCode": "340000",
       "provinceName": "安徽",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -5275,6 +5284,7 @@
     {
       "provinceCode": "350000",
       "provinceName": "福建",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -5824,6 +5834,7 @@
     {
       "provinceCode": "360000",
       "provinceName": "江西",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -6469,6 +6480,7 @@
     {
       "provinceCode": "370000",
       "provinceName": "山东",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -7397,6 +7409,7 @@
     {
       "provinceCode": "410000",
       "provinceName": "河南",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -8420,6 +8433,7 @@
     {
       "provinceCode": "420000",
       "provinceName": "湖北",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -8862,6 +8876,7 @@
     {
       "provinceCode": "430000",
       "provinceName": "湖南",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -9656,6 +9671,7 @@
     {
       "provinceCode": "440000",
       "provinceName": "广东",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -10542,6 +10558,7 @@
     {
       "provinceCode": "460000",
       "provinceName": "海南",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -10698,6 +10715,7 @@
     {
       "provinceCode": "500000",
       "provinceName": "重庆",
+      "country": "中国",
       "provinceType": 1,
       "cities": [
         {
@@ -10921,6 +10939,7 @@
     {
       "provinceCode": "510000",
       "provinceName": "四川",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -12091,6 +12110,7 @@
     {
       "provinceCode": "520000",
       "provinceName": "贵州",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -12625,6 +12645,7 @@
     {
       "provinceCode": "530000",
       "provinceName": "云南",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -13445,6 +13466,7 @@
     {
       "provinceCode": "610000",
       "provinceName": "陕西",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -14117,6 +14139,7 @@
     {
       "provinceCode": "620000",
       "provinceName": "甘肃",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -14726,6 +14749,7 @@
     {
       "provinceCode": "630000",
       "provinceName": "青海",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -15017,6 +15041,7 @@
     {
       "provinceCode": "640000",
       "provinceName": "宁夏回族自治区",
+      "country": "中国",
       "provinceType": 3,
       "cities": [
         {
@@ -15194,6 +15219,7 @@
     {
       "provinceCode": "540000",
       "provinceName": "西藏自治区",
+      "country": "中国",
       "provinceType": 3,
       "cities": [
         {
@@ -15626,7 +15652,8 @@
     },
     {
       "provinceCode": "650000",
-      "provinceName": "新疆维吾尔自治区",
+      "provinceName": "新疆",
+      "country": "中国",
       "provinceType": 3,
       "cities": [
         {
@@ -16259,6 +16286,7 @@
     {
       "provinceCode": "150000",
       "provinceName": "内蒙古自治区",
+      "country": "中国",
       "provinceType": 3,
       "cities": [
         {
@@ -16907,6 +16935,7 @@
     {
       "provinceCode": "230000",
       "provinceName": "黑龙江",
+      "country": "中国",
       "provinceType": 2,
       "cities": [
         {
@@ -17738,6 +17767,7 @@
     {
       "provinceCode": "450000",
       "provinceName": "广西壮族自治区",
+      "country": "中国",
       "provinceType": 3,
       "cities": [
         {
@@ -18468,7 +18498,22 @@
           ]
         }
       ]
+    },
+    {
+      "provinceCode": "710000",
+      "provinceName": "台湾",
+      "country": "中国",
+      "provinceType": 2
+    },
+    {
+      "provinceName": "香港",
+      "provinceCode": 810000,
+      "country": "中国"
+    },
+    {
+      "provinceName": "澳门",
+      "provinceCode": 820000,
+      "country": "中国"
     }
-  
   ]
 }

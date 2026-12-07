@@ -1,11 +1,257 @@
+<script setup lang="ts">
+import { getCurrentInstance, onMounted, ref } from 'vue'
+import type { CSSProperties } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import { Delete, Edit, Lock, Plus, Unlock } from '@element-plus/icons-vue'
+import {
+  addApp,
+  deleteApp,
+  editApp,
+  getApp,
+  getAppList,
+  getAppMyList,
+} from '@/api/sysmanage/appmanage'
+import type { AppDetail, AppRow } from '@/api/sysmanage/appmanage'
+import type { ProjectItem } from '@/types/app'
+import { getLocalStorage } from '@/utils/localStorage'
+import { useLatestOnly } from '@/composables/useLatestOnly'
+import { useTrackingStore } from '@/stores/tracking'
+import DialogPage from './component/dialog.vue'
+
+/** 表单用 type 而不是 interface：需要能直接当 Record<string, unknown> 传给请求层 */
+type AppForm = AppDetail
+
+const proxy = getCurrentInstance()?.proxy
+const trackingStore = useTrackingStore()
+const { next: nextList, isLatest: isLatestList } = useLatestOnly()
+const { next: nextDetail, isLatest: isLatestDetail } = useLatestOnly()
+
+const formRef = ref<FormInstance>()
+const dialogPageRef = ref<{ dialogEvent: () => void } | null>(null)
+
+const form = ref<AppForm>({
+  id: '',
+  projectDisplayName: '',
+  projectName: '',
+  excludedIp: '',
+  excludedUa: '',
+  excludedUrlParams: '',
+  searchwordKey: '',
+  searchwordCategoryKey: '',
+  rootUrls: '',
+})
+const queryParams = ref<{ pageNum: number; pageSize: number }>({
+  pageNum: 1,
+  pageSize: 10,
+})
+const rules: FormRules = {
+  projectDisplayName: [{ required: true, message: '项目名称不能为空', trigger: 'blur' }],
+  projectName: [{ required: true, message: '项目编码不能为空', trigger: 'blur' }],
+}
+const centerDialogVisible = ref(false)
+const appList = ref<AppRow[]>([])
+const total = ref(0)
+const title = ref('')
+
+function updateProjectList(): Promise<ProjectItem[]> {
+  return getAppMyList().then((res) => {
+    let projectArray: ProjectItem[] = []
+    if (res?.data) {
+      projectArray = res.data
+      // v2 里先 dispatch('tracking/setProjectArray')，再 localStorage.setItem('projectList')；
+      // v3 的 setProjectArray 内部已经写了同一份 localStorage，所以这里只调一次
+      trackingStore.setProjectArray(projectArray)
+    }
+    return projectArray
+  })
+}
+
+function openDialogEvent() {
+  dialogPageRef.value?.dialogEvent()
+}
+
+function headerCellStyle({ columnIndex }: { columnIndex: number }): CSSProperties {
+  // 判断是否是第一个表头单元格
+  // 必须返回对象：element-plus 会对返回值做 Object.assign，返回字符串会被拆成 {0:'t',1:'e'...}
+  if (columnIndex === 1) {
+    return {
+      backgroundColor: '#f7fafe',
+      paddingLeft: '20px',
+      textAlign: 'left',
+    }
+  } else {
+    return {
+      backgroundColor: '#f7fafe',
+      textAlign: 'center',
+    }
+  }
+}
+
+function getIndex($index: number) {
+  return (queryParams.value.pageNum - 1) * queryParams.value.pageSize + $index + 1
+}
+
+function getList() {
+  const token = nextList()
+  getAppList({ ...queryParams.value })
+    .then((response) => {
+      if (!isLatestList(token)) return
+      if (response?.data) {
+        appList.value = response.data.rows || []
+        total.value = Number(response.data.total || 0)
+      }
+    })
+    .catch(() => {
+      if (!isLatestList(token)) return
+      /* 报错已由请求层统一提示 */
+    })
+}
+
+async function submitSaveForm() {
+  if (window.globalConfig.is_clklog_demo_environment) {
+    return openDialogEvent()
+  }
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+  const params = { ...form.value }
+  if (form.value.id) {
+    void editApp(params).then(() => {
+      ElMessage({ message: '保存成功', type: 'success', duration: 2000 })
+      void updateProjectList()
+      getList()
+      centerDialogVisible.value = false
+    })
+  } else {
+    void addApp(params).then(() => {
+      ElMessage({ message: '保存成功', type: 'success', duration: 2000 })
+      void updateProjectList()
+      getList()
+      centerDialogVisible.value = false
+    })
+  }
+}
+
+function handleSizeChange(val: number) {
+  queryParams.value.pageSize = val
+  getList()
+}
+
+function handleCurrentChange(val: number) {
+  queryParams.value.pageNum = val
+  getList()
+}
+
+function reset() {
+  form.value = {
+    id: undefined,
+    projectName: undefined,
+    projectDisplayName: undefined,
+    excludedIp: undefined,
+    excludedUa: undefined,
+    excludedUrlParams: undefined,
+    searchwordCategoryKey: undefined,
+    rootUrls: undefined,
+    searchwordKey: undefined,
+  }
+}
+
+function addAppEvent() {
+  reset()
+  centerDialogVisible.value = true
+  title.value = '新增项目'
+}
+
+function handleUpdate(row: AppRow) {
+  reset()
+  const appId = row.id
+  const token = nextDetail()
+  void getApp({ id: appId })
+    .then((response) => {
+      if (!isLatestDetail(token)) return
+      form.value = response?.data || {}
+      centerDialogVisible.value = true
+      title.value = '修改项目'
+    })
+    .catch(() => {
+      if (!isLatestDetail(token)) return
+      /* 报错已由请求层统一提示 */
+    })
+}
+
+function handleDelete(row: AppRow) {
+  if (window.globalConfig.is_clklog_demo_environment) {
+    return openDialogEvent()
+  }
+  const appId = row.id
+  const deletedProjectName = row.projectName
+  void ElMessageBox.confirm('是否确认删除？', '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    cancelButtonClass: 'custom-cancel-button',
+    type: 'warning',
+  })
+    .then(() => {
+      return deleteApp({ id: appId })
+    })
+    .then(async () => {
+      // 删掉的是当前正在看的项目时，刷新项目列表并切到第一个项目；否则只刷新列表
+      const currentProject = getLocalStorage<string>('prejectCode')
+      if (currentProject && deletedProjectName && currentProject === deletedProjectName) {
+        const projectArray = await updateProjectList()
+        if (Array.isArray(projectArray) && projectArray.length > 0) {
+          const newProjectName = projectArray[0]?.projectName
+          if (newProjectName) {
+            trackingStore.setProject(newProjectName)
+          }
+        }
+        return
+      }
+      await updateProjectList()
+    })
+    .then(() => {
+      getList()
+      ElMessage({ message: '删除成功', type: 'success' })
+    })
+    .catch(() => {
+      // v2 这条链路没有 catch：点「取消」时 ElMessageBox 抛 'cancel'，控制台会留一条未处理的 rejection
+    })
+}
+
+/** 掩码串，长度与 v2 模板里写死的星号完全一致（52 个 *） */
+const TOKEN_MASK = '****************************************************'
+const showTokenMap = ref<Record<string, boolean>>({})
+
+function tokenText(row: AppRow) {
+  const key = row.projectName
+  return key && showTokenMap.value[key] ? row.token || '' : TOKEN_MASK
+}
+
+/**
+ * Token 的明文/掩码切换。
+ * v2 是直接 document.getElementById 改 innerHTML、并把图标的 class 在
+ * el-icon-lock / el-icon-unlock 之间换；EP2 已经没有这套字体图标类，
+ * 所以改成等价的数据驱动实现（掩码 <-> 明文、锁 <-> 开锁，表现与 v2 一致）。
+ */
+function setPassword(row: AppRow) {
+  const key = row.projectName
+  if (!key) return
+  showTokenMap.value = { ...showTokenMap.value, [key]: !showTokenMap.value[key] }
+}
+
+onMounted(() => {
+  getList()
+})
+</script>
+
 <template>
   <div class="public-block">
     <div class="Overview public-hoverItem" style="padding: 25px">
       <div class="public-firstHead">项目设置</div>
       <br />
-      <el-button class="addProject" icon="el-icon-plus" @click="addApp"
-        >新建项目</el-button
-      >
+      <el-button class="addProject" @click="addAppEvent">
+        <el-icon><Plus /></el-icon>新建项目
+      </el-button>
       <br />
       <el-table
         border
@@ -15,13 +261,18 @@
         :cell-style="{ textAlign: 'center' }"
         style="width: 100%; min-height: 500px"
       >
-        <el-table-column label="序号" type="index" width="80" align="center">
-          <template slot-scope="scope">
+        <el-table-column
+          label="序号"
+          type="index"
+          :width="proxy?.$fixedWidth.FwIndex"
+          align="center"
+        >
+          <template #default="scope">
             <span v-text="getIndex(scope.$index)"> </span>
           </template>
         </el-table-column>
         <el-table-column label="项目信息">
-          <template slot-scope="scope">
+          <template #default="scope">
             <div class="app-table">
               <div style="text-align: left">
                 <p>
@@ -37,24 +288,18 @@
                 <div style="display: flex; white-space: nowrap">
                   <label style="font-weight: 400">Token&nbsp;</label>：
                   <div style="min-width: 300px">
-                    <span>{{
-                      scope.row._tokenVisible
-                        ? scope.row.token
-                        : "****************************************************"
-                    }}</span>
+                    <span :id="'hide' + scope.row.projectName">{{ tokenText(scope.row) }}</span>
                   </div>
 
-                  <i
+                  <el-icon
                     :id="'i' + scope.row.projectName"
-                    slot="suffix"
-                    :class="
-                      scope.row._tokenVisible
-                        ? 'icon-style el-icon-unlock'
-                        : 'icon-style el-icon-lock'
-                    "
+                    class="icon-style"
                     style="cursor: pointer"
-                    @click="toggleTokenVisible(scope.row)"
-                  />
+                    @click="setPassword(scope.row)"
+                  >
+                    <Unlock v-if="scope.row.projectName && showTokenMap[scope.row.projectName]" />
+                    <Lock v-else />
+                  </el-icon>
                 </div>
               </div>
 
@@ -67,23 +312,17 @@
         </el-table-column>
 
         <el-table-column label="操作" align="left" width="230">
-          <template slot-scope="scope">
+          <template #default="scope">
             <div style="display: flex; justify-content: center">
-              <i
-                class="el-icon-edit edit_btn"
-                @click="handleUpdate(scope.row)"
-              ></i>
-              <i
-                class="el-icon-delete delete_btn"
-                @click="handleDelete(scope.row)"
-              ></i>
+              <el-icon class="edit_btn" @click="handleUpdate(scope.row)"><Edit /></el-icon>
+              <el-icon class="delete_btn" @click="handleDelete(scope.row)"><Delete /></el-icon>
             </div>
           </template>
         </el-table-column>
       </el-table>
       <div class="block">
         <el-pagination
-          :current-page.sync="queryParams.pageNum"
+          v-model:current-page="queryParams.pageNum"
           :page-sizes="[10, 20, 30, 40]"
           :page-size="queryParams.pageSize"
           layout="total,sizes, prev, pager, next, jumper"
@@ -94,15 +333,16 @@
       </div>
     </div>
     <el-dialog
-      :visible.sync="centerDialogVisible"
+      v-model="centerDialogVisible"
       :modal-append-to-body="false"
-      :close-on-click-modal="true"
+      :close-on-click-modal="false"
       :close-on-press-escape="false"
       width="80%"
       top="5vh"
       :title="title"
     >
-      <el-form :model="form" ref="form" size="small" :rules="rules">
+      <!-- v2 无 label-width + content 100% 的 float 会把标签顶到输入框上方；EP flex 默认左右，需显式 top -->
+      <el-form ref="formRef" :model="form" size="small" :rules="rules" label-position="top">
         <el-row>
           <el-col :span="11">
             <div class="gm-left-header">
@@ -110,11 +350,11 @@
                 label="项目名称"
                 prop="projectDisplayName"
                 class="gp-item-01"
-                size="medium"
+                size="default"
               >
                 <el-input
-                  class="gm-input-01"
                   v-model="form.projectDisplayName"
+                  class="gm-input-01"
                   placeholder="请输入项目名称"
                 />
               </el-form-item>
@@ -130,10 +370,11 @@
                 style="font-weight: 400"
                 prop="projectName"
                 class="gp-item-01"
+                size="default"
               >
                 <el-input
-                  class="gm-input-01"
                   v-model="form.projectName"
+                  class="gm-input-01"
                   placeholder="请输入项目编码"
                 />
               </el-form-item>
@@ -150,10 +391,10 @@
 
               <el-form-item prop="rootUrls" class="gp-item-01">
                 <el-input
-                  type="textarea"
-                  rows="3"
-                  class="gm-input-01"
                   v-model="form.rootUrls"
+                  type="textarea"
+                  :rows="3"
+                  class="gm-input-01"
                   placeholder=""
                 />
               </el-form-item>
@@ -163,7 +404,7 @@
             <div class="gm-right">
               <div class="gm-right-prompt">
                 该配置用于受访页面结构化统计分析的数据展示配置，如果是WEB项目埋点必须配置该项，否则无法正常加载结构化受访页面访问统计相关数据。<br /><br />
-                请输入访问该项目的所有域名(每行一个)。需包含http或https,例如:https:/kwww.a.com,htp:/192.168.1.10。
+                请输入访问该项目的所有域名(每行一个)。需包含http或https,例如:https:/kwww.a.com,http:/192.168.1.10。
               </div>
             </div>
           </el-col>
@@ -178,10 +419,10 @@
 
               <el-form-item prop="excludedIp" class="gp-item-01">
                 <el-input
-                  type="textarea"
-                  rows="3"
-                  class="gm-input-01"
                   v-model="form.excludedIp"
+                  type="textarea"
+                  :rows="3"
+                  class="gm-input-01"
                   placeholder=""
                 />
               </el-form-item>
@@ -205,10 +446,10 @@
 
               <el-form-item prop="excludedUa" class="gp-item-01">
                 <el-input
-                  type="textarea"
-                  rows="3"
-                  class="gm-input-01"
                   v-model="form.excludedUa"
+                  type="textarea"
+                  :rows="3"
+                  class="gm-input-01"
                   placeholder=""
                 />
               </el-form-item>
@@ -217,10 +458,8 @@
           <el-col :span="13">
             <div class="gm-right">
               <div class="gm-right-prompt">
-                输入不需要加入系统统计的用户代理列表
-                (每行一个)，支持正则表达式。
-                如果访客的用户代理字串包含指定的字符，访问将不被 统计。
-                <br /><br />您可以用它排除统计机器人。例如/bot
+                输入不需要加入系统统计的用户代理列表 (每行一个)，支持正则表达式。
+                如果访客的用户代理字串包含指定的字符，访问将不被 统计。 <br /><br />您可以用它排除统计机器人。例如/bot
                 spiderlcrawlscanner/i。
               </div>
             </div>
@@ -230,16 +469,14 @@
           <el-col :span="11">
             <div class="gm-left-header">
               <p class="gm-h1">排除的URL参数列表</p>
-              <p class="gm-h2">
-                以下URL参数将从本项目的受访页面分析统计中排除。
-              </p>
+              <p class="gm-h2">以下URL参数将从本项目的受访页面分析统计中排除。</p>
 
               <el-form-item prop="excludedUrlParams" class="gp-item-01">
                 <el-input
-                  type="textarea"
-                  rows="3"
-                  class="gm-input-01"
                   v-model="form.excludedUrlParams"
+                  type="textarea"
+                  :rows="3"
+                  class="gm-input-01"
                   placeholder=""
                 />
               </el-form-item>
@@ -262,10 +499,10 @@
 
               <el-form-item prop="searchwordKey" class="gp-item-01">
                 <el-input
-                  type="textarea"
-                  rows="3"
-                  class="gm-input-01"
                   v-model="form.searchwordKey"
+                  type="textarea"
+                  :rows="3"
+                  class="gm-input-01"
                   placeholder=""
                 />
               </el-form-item>
@@ -280,226 +517,23 @@
             </div>
           </el-col>
         </el-row>
+        <!-- v2 此处注释掉了「站内搜索关键词分类参数」一栏，保持一致不迁移 -->
       </el-form>
-      <div slot="footer" class="dialog-footer">
-        <el-row>
-          <el-col :span="20">&nbsp;&nbsp;</el-col>
-          <el-col :span="4">
-            <el-button type="primary" @click="submitSaveForm">保存</el-button>
-          </el-col>
-        </el-row>
-      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-row>
+            <el-col :span="20">&nbsp;&nbsp;</el-col>
+            <el-col :span="4">
+              <el-button type="primary" @click="submitSaveForm">保存</el-button>
+            </el-col>
+          </el-row>
+        </div>
+      </template>
     </el-dialog>
 
-    <dialog-page ref="dialogPage"></dialog-page>
+    <DialogPage ref="dialogPageRef" />
   </div>
 </template>
-
-<script>
-import {
-  addApp,
-  getApp,
-  editApp,
-  deleteApp,
-  getAppList,
-  getAppMyList,
-} from "@/api/sysmanage/appmanage";
-import dialogPage from "./component/dialog";
-import { getRememberedUsername } from "@/utils/userInfo";
-import { setLocalStorage } from "@/utils/localStorage";
-export default {
-  name: "globalSetting",
-  components: { dialogPage },
-  data() {
-    return {
-      form: {
-        id: "",
-        projectDisplayName: "",
-        projectName: "",
-        excludedIp: "",
-        excludedUa: "",
-        excludedUrlParams: "",
-        searchwordKey: "",
-        searchwordCategoryKey: "",
-        rootUrls: "",
-      },
-      queryParams: {
-        pageNum: 1,
-        pageSize: 10,
-      },
-      rules: {
-        projectDisplayName: [
-          { required: true, message: "项目名称不能为空", trigger: "blur" },
-        ],
-        projectName: [
-          { required: true, message: "项目编码不能为空", trigger: "blur" },
-        ],
-      },
-      centerDialogVisible: false,
-      operationalVisible: false,
-      appList: [],
-      total: 0,
-      title: "",
-    };
-  },
-  computed: {},
-  watch: {},
-  mounted() {
-    this.getList();
-  },
-  methods: {
-    // 更新项目列表
-    updateProjectList() {
-      getAppMyList().then((res) => {
-        let projectArray;
-        // 业务约定：admin / clklog 为管理账号
-        const adminNameList = ["admin", "clklog"];
-        const username = getRememberedUsername();
-        if (username && adminNameList.includes(username.trim())) {
-          projectArray = res.data;
-          this.$store.dispatch("tracking/setProjectArray", projectArray);
-          setLocalStorage("projectList", projectArray);
-        }
-      });
-    },
-    openDialogEvent() {
-      this.$refs.dialogPage.dialogEvent();
-    },
-    headerCellStyle({ column, columnIndex }) {
-      // 判断是否是第一个表头单元格
-      if (columnIndex === 1) {
-        return {
-          "background-color": "#f7fafe",
-          "padding-left": "20px",
-          "text-align": "left",
-        };
-      } else {
-        return {
-          "background-color": "#f7fafe",
-          "text-align": "center",
-        };
-      }
-    },
-    getIndex($index) {
-      return (
-        (this.queryParams.pageNum - 1) * this.queryParams.pageSize + $index + 1
-      );
-    },
-    getList: function (flag) {
-      getAppList(this.queryParams).then((response) => {
-        if (response.data) {
-          this.appList = response.data.rows;
-          this.total = response.data.total;
-          if (flag) {
-          }
-        }
-      });
-    },
-    submitSaveForm: function () {
-      if (window.globalConfig.is_clklog_demo_environment) {
-        return this.openDialogEvent();
-      }
-      this.$refs["form"].validate((valid) => {
-        if (valid) {
-          if (this.form.id) {
-            editApp(this.form).then((response) => {
-              this.$message({
-                message: "保存成功",
-                type: "success",
-                duration: 2000,
-              });
-              // this.$bus.$emit("$updateProjectList", true);
-              this.updateProjectList();
-              this.getList(true);
-              this.centerDialogVisible = false;
-            });
-          } else {
-            addApp(this.form).then((response) => {
-              this.$message({
-                message: "保存成功",
-                type: "success",
-                duration: 2000,
-              });
-              // this.$bus.$emit("$updateProjectList", true);
-              this.updateProjectList();
-
-              this.getList(true);
-              this.centerDialogVisible = false;
-            });
-          }
-        }
-      });
-    },
-    handleSizeChange(val) {
-      this.queryParams.pageSize = val;
-      this.getList();
-    },
-    handleCurrentChange(val) {
-      this.queryParams.pageNum = val;
-      this.getList();
-    },
-    addApp() {
-      this.reset();
-      this.centerDialogVisible = true;
-      this.title = "新增项目";
-    },
-    handleUpdate(row) {
-      this.reset();
-      const appId = row.id || this.ids;
-
-      getApp({ id: appId }).then((response) => {
-        this.form = response.data;
-        this.centerDialogVisible = true;
-        this.title = "修改项目";
-      });
-    },
-    handleDelete(row) {
-      if (window.globalConfig.is_clklog_demo_environment) {
-        return this.openDialogEvent();
-      }
-      const appId = row.id || this.ids;
-      this.$confirm("是否确认删除？", "提示", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        cancelButtonClass: "custom-cancel-button",
-        type: "warning",
-      })
-        .then(function () {
-          return deleteApp({ id: appId });
-        })
-        .then(() => {
-          this.getList(true);
-          // this.$bus.$emit("$updateProjectList");
-          this.updateProjectList();
-          this.$message({ message: "删除成功", type: "success" });
-        })
-        .catch(() => {});
-    },
-    setPassword(index, row) {
-      this.toggleTokenVisible(row);
-    },
-    toggleTokenVisible(row) {
-      this.$set(row, "_tokenVisible", !row._tokenVisible);
-    },
-    reset() {
-      this.form = {
-        id: undefined,
-        projectName: undefined,
-        projectDisplayName: undefined,
-        excludedIp: undefined,
-        excludedUa: undefined,
-        excludedUrlParams: undefined,
-        searchwordCategoryKey: undefined,
-        rootUrls: undefined,
-        searchwordKey: undefined,
-      };
-    },
-  },
-  beforeDestroy() {
-    // this.$bus.$off("$updateProjectList");
-  },
-};
-</script>
 
 <style lang="scss" scoped>
 .edit_btn {
@@ -511,6 +545,7 @@ export default {
   color: #2c7be5;
   cursor: pointer;
 }
+
 .delete_btn {
   width: 20px;
   height: 20px;
@@ -521,25 +556,19 @@ export default {
   margin-left: 20px;
   cursor: pointer;
 }
+
 .addProject.el-button {
   color: #2c7be5;
   border: 1px solid #2c7be5;
   margin-bottom: 25px;
 }
 
-::v-deep {
-  .el-form-item.is-error .el-input__inner,
-  .el-form-item.is-error .el-input__inner:focus,
-  .el-form-item.is-error .el-textarea__inner,
-  .el-form-item.is-error .el-textarea__inner:focus {
-    border-color: #fff;
-    border-bottom: 1px solid #ff4949;
-  }
+// 分页样式 el-pagination 已在 src/styles/index.scss 全局引入（sass 不允许 @use 出现在嵌套块里）
+:deep() {
   .el-form-item__label {
-    font-weight: 400;
+    font-weight: 400 !important;
   }
 
-  @import "~@/styles/components/el-pagination.scss";
   .el-dialog {
     border-radius: 6px;
   }
@@ -548,44 +577,64 @@ export default {
     text-align: left;
     margin-left: 30px;
   }
-  .el-textarea__inner {
-    border: 1px solid #fff;
-    border-bottom: 1px solid #dcdfe6;
-  }
+
   .el-textarea__inner {
     resize: none;
   }
-  .el-input__inner {
-    border: 1px solid #fff;
-    border-bottom: 1px solid #dcdfe6;
+
+  .el-input__wrapper,
+  .el-input__wrapper:hover,
+  .el-input__wrapper.is-focus,
+  .el-textarea__inner,
+  .el-textarea__inner:hover,
+  .el-textarea__inner:focus {
+    border: none !important;
+    box-shadow: 0 -1px 0 0 #dcdfe6 inset !important;
+    border-radius: 0;
+    background-color: transparent;
+  }
+
+  .el-form-item.is-error .el-input__wrapper,
+  .el-form-item.is-error .el-input__wrapper.is-focus,
+  .el-form-item.is-error .el-textarea__inner,
+  .el-form-item.is-error .el-textarea__inner:focus {
+    border: none !important;
+    box-shadow: 0 -1px 0 0 #ff4949 inset !important;
   }
 }
 
 .gm {
   width: 100%;
 }
+
 .gm li {
   float: left;
   width: 100%;
 }
+
 .gm-left-header {
   width: 100%;
   padding-left: 20px;
-  font-weight: 400px !important;
+  font-weight: 400 !important;
 }
+
 .gm-right {
   width: 100%;
   margin-left: 20px;
 }
+
 .gm-h1 {
   font-size: 14px;
-  color: #606266;
+  color: #808080;
+  font-weight: 400;
 }
+
 .gm-h2 {
   font-size: 13px;
   color: #888;
   padding-left: 5px;
 }
+
 .gm-right-prompt {
   font-size: 13px;
   background-color: #f7f9fe;
@@ -596,23 +645,27 @@ export default {
   bottom: 10px;
   line-height: 28px;
 }
+
 .gm-input-01 {
   border: none !important;
   border-bottom: 1px solid #aaa;
 }
+
 .gp-item-01 {
-  font-weight: 400px !important;
+  font-weight: 400 !important;
   width: 100%;
 }
-.gp-item-01 .el-form-item__content {
+
+.gp-item-01 :deep(.el-form-item__content) {
   width: 100%;
 }
-.gm-input-01 textarea {
-  border: none !important;
-}
+
+/* v2 项目名称/编码标签就是 20px；其它区块标题走 gm-h1 14px */
 .el-form-item__label {
   font-size: 20px;
+  font-weight: 400 !important;
 }
+
 .app-table {
   display: flex;
   justify-content: space-between;
@@ -622,16 +675,20 @@ export default {
   border: none;
   color: #888;
 }
+
 .app-table tr td {
   border: none;
   padding: 0 20px;
 }
+
 .app-table .app-table-left {
   width: 45%;
 }
+
 .app-table-left span {
   display: inline-block;
 }
+
 .app-table-left label {
   color: #888;
   width: 70px !important;

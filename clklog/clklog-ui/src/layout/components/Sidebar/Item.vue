@@ -1,46 +1,26 @@
-<script>
-export default {
-  name: 'MenuItem',
-  functional: true,
-  props: {
-    icon: {
-      type: String,
-      default: ''
-    },
-    title: {
-      type: String,
-      default: ''
-    }
-  },
-  render(h, context) {
-    const { icon, title } = context.props
-    const vnodes = []
-
-    if (icon) {
-      if (icon.includes('el-icon')) {
-        vnodes.push(<i class={[icon, 'sub-el-icon']} />)
-      } else {
-        vnodes.push(<svg-icon icon-class={icon}/>)
-      }
-    }
-
-    if (title) {
-      if (title == "商业版功能") {
-        vnodes.push(<span slot='title' style= 'color: #2c7be5'>{(title)}</span>)
-      }else{
-        vnodes.push(<span slot='title'>{(title)}</span>)
-      }
-     
-    }
-    return vnodes
-  }
-}
+<script setup lang="ts">
+defineProps<{
+  icon?: string
+  title?: string
+}>()
 </script>
+
+<template>
+  <i v-if="icon && icon.includes('el-icon')" :class="[icon, 'sub-el-icon']" />
+  <svg-icon v-else-if="icon" :icon-class="icon" />
+  <span v-if="title">{{ title }}</span>
+</template>
 
 <style scoped>
 .sub-el-icon {
   color: currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 具体宽高由 sidebar.scss 统一成 22px，这里只保证不是行内元素（否则 width/height 不生效） */
   width: 1em;
   height: 1em;
+  font-size: 22px;
+  flex-shrink: 0;
 }
 </style>

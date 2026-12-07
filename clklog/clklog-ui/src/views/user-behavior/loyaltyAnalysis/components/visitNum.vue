@@ -1,0 +1,152 @@
+<script setup lang="ts">
+/** 忠诚度分析 - 访问频次 */
+import { onMounted, ref } from 'vue'
+import type { EChartsOption } from 'echarts'
+import { useChart } from '@/composables/useChart'
+import type { LoyaltyRow } from './summary'
+
+const { elRef: numChartRef, init: initChart, setOption, resize } = useChart()
+
+const xData = ref<string[]>([])
+const yData = ref<number[]>([])
+const myChartStyle = { width: '100%', height: '300px' }
+
+function getVisitNum(val: LoyaltyRow[]) {
+  xData.value = []
+  yData.value = []
+  val.map((item) => {
+    if (item) {
+      xData.value.push(item.key as string)
+      yData.value.push(item.value as number)
+    }
+  })
+  initEcharts()
+}
+
+function initEcharts() {
+  const mulColumnZZTData: EChartsOption = {
+    xAxis: {
+      data: xData.value,
+      axisTick: {
+        show: false,
+        alignWithLabel: true,
+      },
+      axisLabel: {
+        show: true,
+        interval: 0,
+        rotate: 35,
+      },
+    },
+    dataZoom: [
+      {
+        type: 'inside',
+        startValue: 0,
+        endValue: 16,
+        zoomOnMouseWheel: false,
+        moveOnMouseWheel: true,
+        moveOnMouseMove: true,
+      },
+    ],
+    grid: {
+      left: 36,
+      right: 48,
+      top: 32,
+      bottom: 16,
+      containLabel: true,
+    },
+    yAxis: {
+      axisLine: { show: true },
+      axisTick: { show: true },
+      splitLine: { show: true },
+    },
+    series: [
+      {
+        type: 'bar',
+        data: yData.value,
+        barWidth: 30,
+        name: '浏览量（PV）',
+        label: {
+          show: true,
+          position: 'top',
+        },
+        itemStyle: {
+          color: '#2c7be5',
+        },
+      },
+    ],
+  }
+  setOption(mulColumnZZTData, true)
+  resize()
+}
+
+onMounted(() => {
+  initChart()
+})
+
+defineExpose({ getVisitNum })
+</script>
+
+<template>
+  <div class="bar_chart">
+    <div class="public-visited-echarts">访问次数</div>
+    <div ref="numChartRef" :style="myChartStyle" />
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.labelItem {
+  .w156 {
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 16px;
+    color: #4d4d4d;
+  }
+
+  .parentPosition {
+    position: relative;
+
+    .popImg {
+      width: 11.44px;
+      position: absolute;
+      left: 12px;
+      top: 2px;
+      transform: translate(0, -50%);
+
+      img {
+        width: 11.44px;
+      }
+    }
+  }
+}
+
+.userLoyalty {
+  height: 1109px;
+  margin: 15px;
+  background-color: #fafafb;
+  padding-top: 18px;
+  padding-left: 16px;
+  padding-bottom: 30px;
+
+  span {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 33px;
+    color: #4d4d4d;
+  }
+
+  .bar_chart {
+    min-height: 337px;
+    background: #fff;
+
+    span {
+      font-size: 12px;
+      line-height: 15px;
+      color: #656d92;
+    }
+  }
+
+  .setSpace {
+    margin-top: 15px;
+  }
+}
+</style>

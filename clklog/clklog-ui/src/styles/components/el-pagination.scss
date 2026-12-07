@@ -1,25 +1,23 @@
-  .el-pagination {
-    position: relative;
-    width: 100%;
-    display: flex;
-    justify-content: flex-end;
-  }
-  .el-pagination__total{
-    position: absolute;
-    left: 0px;
-  }
-  .block {
-    margin: 15px 0 0;
-  }
- // .el-pagination {
-  //   position: relative;
-  //   width: 100%;
-  //   display: flex;
-  //   justify-content: flex-end;
-  // }
-  // .el-pagination__jump {
-  //   position: absolute;
-  //   left: 0;
-  // }
-  
- 
+// 对齐 v2 styles/components/el-pagination.scss
+// v2 里是在组件内用 ::v-deep @import 引入的，v3 改成 :deep() 包裹后 @use
+.el-pagination {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+}
+
+// Element Plus 的 rightwrapper 默认 flex: 1，会把 prev/next/jumper 挤到左侧，
+// 与「共 X 条」重叠。v2(Element UI) 无此属性，这里覆盖以保持按钮右对齐。
+.el-pagination .el-pagination__rightwrapper {
+  flex: none;
+}
+
+.el-pagination__total {
+  position: absolute;
+  left: 0;
+}
+
+.block {
+  margin: 15px 0 0;
+}
