@@ -566,7 +566,16 @@ public class BotReportServiceImpl implements IBotReportService {
             List<String> cells = new ArrayList<>();
             cells.add(String.valueOf(index++));
             cells.add(item.getIp());
-            cells.add((item.getCountry() == null ? "" : item.getCountry()) + " " + (item.getProvince() == null ? "" : item.getProvince()));
+            // 地域展示口径与前端一致：报表里解析不到的国家/省份为 N/A，按级展示为「未知」（国家/省份两级）
+            String regionText = (item.getCountry() == null ? "" : item.getCountry()) + " " + (item.getProvince() == null ? "" : item.getProvince());
+            StringBuilder regionDisplay = new StringBuilder();
+            for (String part : regionText.split(" ")) {
+                if (regionDisplay.length() > 0) {
+                    regionDisplay.append(" ");
+                }
+                regionDisplay.append("N/A".equals(part) ? "未知" : part);
+            }
+            cells.add(regionDisplay.toString());
             cells.add(item.getCategoryName() == null ? "" : item.getCategoryName());
             cells.add(item.getUaOwnerName() == null ? "" : item.getUaOwnerName());
             cells.add(item.getHitReasons() == null ? "" : item.getHitReasons());

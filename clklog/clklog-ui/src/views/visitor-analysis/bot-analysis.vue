@@ -403,7 +403,7 @@
                 @change="ipPageNum = 1; fetchIpDetail()"
               >
                 <el-option label="全部地域" value="" />
-                <el-option v-for="item in ipRegions" :key="item" :label="item" :value="item" />
+                <el-option v-for="item in ipRegions" :key="item" :label="regionDisplay(item)" :value="item" />
               </el-select>
               <el-select
                 v-model="hitReasonFilter"
@@ -435,7 +435,7 @@
             <el-table-column type="index" label="序号" width="60" align="center" />
             <el-table-column prop="ip" label="IP" sortable="custom" align="center" />
             <el-table-column prop="region" label="地域" sortable="custom" align="center">
-              <template slot-scope="scope">{{ scope.row.country }} {{ scope.row.province }}</template>
+              <template slot-scope="scope">{{ regionDisplay(scope.row.country + " " + scope.row.province) }}</template>
             </el-table-column>
             <el-table-column prop="botCategory" label="分类" sortable="custom" align="center">
               <template slot-scope="scope">{{ scope.row.categoryName }}</template>
@@ -849,6 +849,13 @@ export default {
       if (val && val.length === 2) {
         this.applyRange(val[0], val[1]);
       }
+    },
+    // 地域展示：报表口径把解析不到的国家/省份写成 N/A，按级展示为「未知」（国家/省份两级）；筛选值保持原值
+    regionDisplay(raw) {
+      return String(raw || "")
+        .split(" ")
+        .map((part) => (part === "N/A" ? "未知" : part))
+        .join(" ");
     },
     formatDuration(seconds) {
       if (!seconds || seconds <= 0) {
