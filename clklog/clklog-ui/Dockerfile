@@ -1,4 +1,4 @@
-FROM nginx:1.29-alpine
+FROM nginx:1.30.8
 
 ARG HTML_DIR
 
