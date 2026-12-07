@@ -1,147 +1,85 @@
+<script setup lang="ts">
+/** 新老访客：流量概览 + 对比表，对应 clklog-v2 newOld-visitor-analysis.vue */
+import { computed, ref, watch } from 'vue'
+import originView from '@/components/origin-view/index.vue'
+import { FilterBar } from '@/layout/components'
+import { copyObj } from '@/utils/copy'
+import { useLatestOnly } from '@/composables/useLatestOnly'
+import { useTrackingStore } from '@/stores/tracking'
+import { getVisitorDetailApi, getVisitorTotalApi } from '@/api/trackingapi/visitor'
+import newOldAnalysis from './chart-component/newOld-visitor-analysisTable.vue'
+
+interface VisitorRow {
+  visitorType?: string
+  [key: string]: unknown
+}
+
+const trackingStore = useTrackingStore()
+const { next: nextTotal, isLatest: isLatestTotal } = useLatestOnly()
+const { next: nextDetail, isLatest: isLatestDetail } = useLatestOnly()
+
+const originViewRef = ref<{ originEvent: (val: unknown) => void } | null>(null)
+const newOldAnalysisRef = ref<{ getVisitorDetail: (val: VisitorRow[]) => void } | null>(null)
+const filterBarParams = ref<Record<string, unknown> | null>(null)
+
+const commonParams = computed(() => ({
+  projectName: trackingStore.projectName,
+  ...(filterBarParams.value || {}),
+}))
+
+function setFilterBarParams(val: Record<string, unknown>) {
+  filterBarParams.value = copyObj(val)
+}
+
+function getVisitorTotal() {
+  const token = nextTotal()
+  getVisitorTotalApi(commonParams.value)
+    .then((res) => {
+      if (!isLatestTotal(token)) return
+      if (res?.code != 200) return
+      originViewRef.value?.originEvent(res.data)
+    })
+    .catch(() => {
+      /* 报错已由请求层统一提示 */
+    })
+}
+
+function getVisitorDetail() {
+  const token = nextDetail()
+  getVisitorDetailApi(commonParams.value)
+    .then((res) => {
+      if (!isLatestDetail(token)) return
+      if (res?.code != 200) return
+      newOldAnalysisRef.value?.getVisitorDetail((res.data as VisitorRow[]) || [])
+    })
+    .catch(() => {
+      /* 报错已由请求层统一提示 */
+    })
+}
+
+watch(commonParams, () => {
+  getVisitorTotal()
+  getVisitorDetail()
+})
+</script>
+
 <template>
   <div>
-    <FilterBar @setFilterBarParams="setFilterBarParams"></FilterBar>
+    <FilterBar @set-filter-bar-params="setFilterBarParams" />
     <div class="Overview public-hoverItem">
       <div class="public-firstHead">流量概览</div>
       <div class="bid-list-page">
-        <originView ref="originView" byVisit></originView>
+        <originView ref="originViewRef" byVisit />
       </div>
     </div>
-    <newOldAnalysis ref="newOldAnalysis"></newOldAnalysis>
+    <newOldAnalysis ref="newOldAnalysisRef" />
   </div>
 </template>
-
-<script>
-import originView from "@/components/origin-view/index";
-import { FilterBar } from "@/layout/components";
-import newOldAnalysis from "./chart-component/newOld-visitor-analysisTable";
-import { copyObj } from "@/utils/copy";
-import {
-  getVisitorTotalApi,
-  getVisitorDetailApi,
-} from "@/api/trackingapi/visitor";
-export default {
-  components: {
-    FilterBar,
-    newOldAnalysis,
-    originView,
-  },
-  data() {
-    return {
-      filterBarParams: null,
-      pageNum: 1,
-      pageSize: 10,
-      visitorTotal: null,
-    };
-  },
-  mounted() {},
-  computed: {
-    projectName() {
-      return this.$store.getters.projectName;
-    },
-    commonParams() {
-      const { projectName } = this;
-      return Object.assign({ projectName }, this.filterBarParams);
-    },
-  },
-  watch: {
-    commonParams() {
-      this.getVisitorTotal();
-      // this.getVisitorList();
-      this.getVisitorDetail();
-    },
-  },
-
-  methods: {
-    setFilterBarParams(val) {
-      this.filterBarParams = copyObj(val);
-    },
-    getVisitorTotal() {
-      getVisitorTotalApi(this.commonParams).then((res) => {
-        if (res.code == 200) {
-          this.visitorTotal = res.data;
-          this.$nextTick(() => {
-            this.$refs.originView &&
-              this.$refs.originView.originEvent(res.data);
-          });
-        }
-      });
-    },
-    getVisitorDetail() {
-      getVisitorDetailApi(this.commonParams).then((res) => {
-        if (res.code == 200) {
-          this.$nextTick(() => {
-            this.$refs.newOldAnalysis &&
-              this.$refs.newOldAnalysis.getVisitorDetail(res.data);
-          });
-        }
-      });
-    },
-  },
-};
-</script>
 
 <style lang="scss" scoped>
 .Overview {
   margin: 20px;
   min-height: 118px;
   background-color: #fff;
-  img {
-    width: 11.44px;
-    height: 11.44px;
-    margin-left: 12px;
-    cursor: pointer;
-  }
-  .trafficHead {
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 16px;
-    color: #4d4d4d;
-    padding: 15px 30px 15px;
-    padding-left: 0;
-  }
-  .bid-list-page {
-    width: clas(100% -20px);
-    display: flex;
-    flex-direction: column;
-    .bid-list-header {
-      display: flex;
-      .header-name {
-        width: 14%;
-        justify-content: center;
-        height: 30px;
-        display: flex;
-        align-items: center;
-      }
-      .w156 {
-        font-size: 13px;
-        font-weight: 400;
-        line-height: 14px;
-        color: #4d4d4d;
-      }
-    }
-    .bid-list-record {
-      display: flex;
-      .bid-list-item {
-        width: 14%;
-        justify-content: center;
-        height: 30px;
-        display: flex;
-        align-items: center;
-      }
-      .w157 {
-        font-size: 12px;
-        font-weight: 400;
-        line-height: 14px;
-        color: #4d4d4d;
-      }
-      .w158 {
-        font-size: 16px;
-        font-weight: bold;
-        color: #2c7be5;
-        line-height: 17px;
-      }
-    }
-  }
 }
 </style>

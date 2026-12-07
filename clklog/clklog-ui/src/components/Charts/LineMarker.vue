@@ -1,293 +1,122 @@
-<template>
-  <div :id="id" :class="className" :style="{ height: height, width: width }" />
-</template>
+<script setup lang="ts">
+import type { EChartsOption } from 'echarts'
+import { nextTick } from 'vue'
+import { useChart } from '@/composables/useChart'
+import { useSettingsStore } from '@/stores/settings'
 
-<script>
-import echarts from "echarts";
-import resize from "./mixins/resize";
+export type FlowTrendItem = {
+  statTime?: string
+  pv?: number
+  uv?: number
+  visitCount?: number
+  ipCount?: number
+  bounceRate?: number
+}
 
-export default {
-  mixins: [resize],
-  props: {
-    defaultLege: {},
-    flowTrendListed: {},
-    className: {
-      type: String,
-      default: "chart",
-    },
-    id: {
-      type: String,
-      default: "id",
-    },
-    width: {
-      type: String,
-      default: "200px",
-    },
-    height: {
-      type: String,
-      default: "200px",
-    },
+withDefaults(
+  defineProps<{
+    className?: string
+    height?: string
+    width?: string
+  }>(),
+  {
+    className: 'chart',
+    height: '350px',
+    width: '100%',
   },
-  data() {
-    return {
-      chart: null,
-      pv: [],
-      uv: [],
-      visitCount: [],
-      ipCount: [],
-      bounceRate: [],
-      statTime: [],
-      headLege: [],
-      flowTrendList: [],
-      cologStyle: this.$store.state.settings.cologStyle,
-    };
-  },
-  mounted() {
-    this.initChart();
-    this.flowTrendList = this.flowTrendListed;
-    this.headLege = this.defaultLege;
-  },
-  beforeDestroy() {
-    if (!this.chart) {
-      return;
-    }
-    this.chart.dispose();
-    this.chart = null;
-  },
-  methods: {
-    getApiTrendList(val, headLege) {
-      this.flowTrendList = val;
-      this.checkSearchValue(headLege);
-    },
-    changeLegend(val) {
-      this.headLege = val;
-      this.checkSearchValue(val);
-    },
-    checkSearchValue(val) {
-      this.statTime = [];
-      this.pv = [];
-      this.uv = [];
-      this.visitCount = [];
-      this.ipCount = [];
-      this.bounceRate = [];
-      const { statTime, pv, uv, visitCount, ipCount, bounceRate } = this;
+)
 
-      this.flowTrendList.map((item) => {
-        if (item.statTime) {
-          item.statTime = item.statTime.replace(/2023-/g, "");
-          if (item.statTime.length <= 2) {
-            item.statTime = item.statTime + "时";
-          }
-          return statTime.push(item.statTime);
-        } else {
-          statTime.push(0);
-        }
-      });
-      if (val.includes("浏览量")) {
-        this.flowTrendList.map((item) => {
-          if (item.pv) {
-            return pv.push(item.pv);
-          } else {
-            pv.push(0);
-          }
-        });
-      } else {
-        this.pv = [];
-      }
-      if (val.includes("访客数")) {
-        this.flowTrendList.map((item) => {
-          if (item.uv) {
-            return uv.push(item.uv);
-          } else {
-            uv.push(0);
-          }
-        });
-      } else {
-        this.uv = [];
-      }
-      if (val.includes("IP数")) {
-        this.flowTrendList.map((item) => {
-          if (item.ipCount) {
-            return ipCount.push(item.ipCount);
-          } else {
-            ipCount.push(0);
-          }
-        });
-      } else {
-        this.ipCount = [];
-      }
-      if (val.includes("访问次数")) {
-        this.flowTrendList.map((item) => {
-          if (item.visitCount) {
-            return visitCount.push(item.visitCount);
-          } else {
-            visitCount.push(0);
-          }
-        });
-      } else {
-        this.visitCount = [];
-      }
+const { elRef, chart, init, setOption } = useChart()
+const settingsStore = useSettingsStore()
+let flowTrendList: FlowTrendItem[] = []
+let headLege: string[] = []
 
-      if (val.includes("跳出率")) {
-        this.flowTrendList.map((item) => {
-          if (item.bounceRate) {
-            return bounceRate.push(item.bounceRate);
-          } else {
-            bounceRate.push(0);
-          }
-        });
-      } else {
-        this.bounceRate = [];
-      }
-      this.initChart();
-    },
-    initChart() {
-      this.chart = echarts.init(document.getElementById(this.id));
+function collect(key: keyof FlowTrendItem, enabled: boolean) {
+  if (!enabled) return []
+  return flowTrendList.map((item) => Number(item[key] || 0))
+}
 
-      this.chart.setOption({
-        backgroundColor: "#fff",
-        tooltip: {
-          trigger: "axis",
-          axisPointer: {
-            lineStyle: {
-              color: "#C0CADB",
-              width: 3,
-            },
-          },
-        },
-        legend: {
-          top: 20,
-          icon: "rect",
-          itemWidth: 14,
-          itemHeight: 5,
-          itemGap: 13,
-          data: this.headLege,
-          right: "4%",
-          textStyle: {
-            fontSize: 12,
-            color: "black",
-          },
-        },
-        dataZoom: [
-          {
-            type: "inside",
-            startValue: 0,
-            endValue: 24,
-            minValueSpan: 10,
-            zoomOnMouseWheel: false, // 关闭滚轮缩放
-            moveOnMouseWheel: true, // 开启滚轮平移
-            moveOnMouseMove: true, // 鼠标移动能触发数据窗口平移
-          },
-        ],
-        grid: {
-          top: 100,
-          left: "2%",
-          right: "2%",
-          bottom: "2%",
-          containLabel: true,
-        },
-        xAxis: [
-          {
-            type: "category",
-            boundaryGap: false,
-            data: this.statTime,
-            axisLabel: { interval: 1 },
-            nameTextStyle: {
-              fontWeight: 600,
-              fontSize: 18,
-            },
-            axisTick: {
-              show: false,
-            },
-            axisLabel: {
-              interval: 0,
-              rotate: "45",
-            },
-          },
-        ],
-        yAxis: [
-          {
-            type: "value",
-            nameTextStyle: {
-              fontWeight: 600,
-              fontSize: 18,
-            },
-            axisTick: {
-              show: false,
-            },
-          },
-        ],
-        series: [
-          {
-            name: "浏览量",
-            type: "line",
-            itemStyle: {
-              normal: {
-                color: this.cologStyle.$pv,
-              },
-            },
-            lineStyle: {
-              width: 3,
-            },
-            data: this.pv,
-          },
-          {
-            name: "访客数",
-            type: "line",
-            itemStyle: {
-              normal: {
-                color: this.cologStyle.$uv,
-              },
-            },
-            lineStyle: {
-              width: 3,
-            },
-            data: this.uv,
-          },
-          {
-            name: "访问次数",
-            type: "line",
-            itemStyle: {
-              normal: {
-                color: this.cologStyle.$visitCount,
-                // borderColor: "#5fb4db",
-                // borderWidth: 12,
-              },
-            },
-            lineStyle: {
-              width: 3,
-            },
-            data: this.visitCount,
-          },
-          {
-            name: "IP数",
-            type: "line",
-            itemStyle: {
-              normal: {
-                color: this.cologStyle.$ipCount,
-              },
-            },
-            lineStyle: {
-              width: 3,
-            },
-            data: this.ipCount,
-          },
-          {
-            name: "跳出率",
-            type: "line",
-            itemStyle: {
-              normal: {
-                color: this.cologStyle.$bounceRate,
-              },
-            },
-            lineStyle: {
-              width: 3,
-            },
-            data: this.bounceRate,
-          },
-        ],
-      });
+function buildOption(): EChartsOption {
+  const colors = settingsStore.cologStyle
+  const statTime = flowTrendList.map((item) => {
+    if (!item.statTime) return '0'
+    return item.statTime.length <= 2 ? `${item.statTime}时` : item.statTime
+  })
+  return {
+    backgroundColor: '#fff',
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { lineStyle: { color: '#C0CADB', width: 3 } },
     },
-  },
-};
+    legend: {
+      top: 20,
+      icon: 'rect',
+      itemWidth: 14,
+      itemHeight: 5,
+      itemGap: 13,
+      data: headLege,
+      right: '4%',
+      textStyle: { fontSize: 12, color: 'black' },
+    },
+    dataZoom: [
+      {
+        type: 'inside',
+        startValue: 0,
+        endValue: 24,
+        minValueSpan: 10,
+        zoomOnMouseWheel: false,
+        moveOnMouseWheel: true,
+        moveOnMouseMove: true,
+      },
+    ],
+    grid: { top: 100, left: '2%', right: '2%', bottom: '2%', containLabel: true },
+    xAxis: [
+      {
+        type: 'category',
+        boundaryGap: false,
+        data: statTime,
+        axisTick: { show: false },
+        axisLabel: { interval: 0, rotate: 45 },
+      },
+    ],
+    yAxis: [
+      {
+        type: 'value',
+        axisLine: { show: true },
+        axisTick: { show: false },
+      },
+    ],
+    series: [
+      { name: '浏览量', type: 'line', lineStyle: { width: 3 }, itemStyle: { color: colors.$pv }, data: collect('pv', headLege.includes('浏览量')) },
+      { name: '访客数', type: 'line', lineStyle: { width: 3 }, itemStyle: { color: colors.$uv }, data: collect('uv', headLege.includes('访客数')) },
+      { name: '访问次数', type: 'line', lineStyle: { width: 3 }, itemStyle: { color: colors.$visitCount }, data: collect('visitCount', headLege.includes('访问次数')) },
+      { name: 'IP数', type: 'line', lineStyle: { width: 3 }, itemStyle: { color: colors.$ipCount }, data: collect('ipCount', headLege.includes('IP数')) },
+      { name: '跳出率', type: 'line', lineStyle: { width: 3 }, itemStyle: { color: colors.$bounceRate }, data: collect('bounceRate', headLege.includes('跳出率')) },
+    ],
+  }
+}
+
+function renderChart() {
+  void nextTick(() => {
+    if (!chart.value) init()
+    setOption(buildOption(), true)
+  })
+}
+
+function getApiTrendList(val: FlowTrendItem[], lege: string[]) {
+  flowTrendList = val || []
+  headLege = lege || []
+  renderChart()
+}
+
+function changeLegend(val: string[]) {
+  headLege = val || []
+  renderChart()
+}
+
+defineExpose({ getApiTrendList, changeLegend })
 </script>
+
+<template>
+  <div ref="elRef" :class="className" :style="{ height, width }" />
+</template>

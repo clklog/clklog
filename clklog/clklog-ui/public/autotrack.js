@@ -1,4 +1,8 @@
-; (function (para) {
+;(function (para) {
+  // 无采集地址时不加载 SDK（与 config.js 的 server_url 联动）
+  if (!para.server_url) {
+    return false
+  }
   var p = para.sdk_url,
     n = para.name,
     w = window,
@@ -14,7 +18,7 @@
     w[n] ||
     function (a) {
       return function () {
-        ; (w[n]._q = w[n]._q || []).push([a, arguments])
+        ;(w[n]._q = w[n]._q || []).push([a, arguments])
       }
     }
   var ifs = [
@@ -36,7 +40,7 @@
     'logout',
     'trackLink',
     'clearAllRegister',
-    'getAppStatus'
+    'getAppStatus',
   ]
   for (var i = 0; i < ifs.length; i++) {
     w[n][ifs[i]] = w[n].call(null, ifs[i])
@@ -46,27 +50,27 @@
 
     var scriptURLs = [
       'plugins/session-event/index.js', //引用的session-event插件路径
-      p
-    ];
+      p,
+    ]
 
     function loadScript(index) {
       if (index >= scriptURLs.length) {
-        return false;
+        return false
       }
 
-      var x = d.createElement(s);
-      y = d.getElementsByTagName(s)[0];
+      var x = d.createElement(s)
+      y = d.getElementsByTagName(s)[0]
       x.async = 1
-      x.src = scriptURLs[index];
+      x.src = scriptURLs[index]
       x.setAttribute('charset', 'UTF-8')
       x.onload = function () {
-        console.log("Script load success --->: ", scriptURLs[index]);
-        loadScript(index + 1);
+        console.log('Script loaded: ', scriptURLs[index])
+        loadScript(index + 1)
       }
-      y.parentNode.insertBefore(x, y);
+      y.parentNode.insertBefore(x, y)
     }
 
-    loadScript(0);
+    loadScript(0)
   }
   sensors.quick('isReady', function () {
     sensors.use('PageLeave', { heartbeat_interval_time: 5 })
@@ -77,17 +81,17 @@
 })({
   sdk_url: 'sensorsdata.js',
   name: 'sensors',
-  show_log: false,
+  show_log: true,
   is_track_single_page: true,
-  send_type:'beacon',
+  send_type: 'beacon',
   server_url: (window.globalConfig && window.globalConfig.server_url) || '', //请修改接收地址为clklog_receiver 的接收服务地址，必须传入project和token参数（配置见 config.js）
   heatmap: {
     clickmap: 'default',
     scroll_notice_map: 'default',
     collect_tags: {
       div: true,
-      img: true
-    }
+      img: true,
+    },
   },
-  preset_properties: { latest_referrer_host: true }
+  preset_properties: { latest_referrer_host: true },
 })

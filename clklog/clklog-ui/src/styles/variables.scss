@@ -1,34 +1,31 @@
 // base color
-$blue:#324157;
-$light-blue:#3A71A8;
-$red:#C03639;
-$pink: #E65D6E;
-$green: #30B08F;
-$tiffany: #4AB7BD;
-$yellow:#FEC171;
-$panGreen: #30B08F;
+$blue: #2c7be5;
+$light-blue: #5dbaf7;
+$pink: #e4b2d8;
+$green: #85dec8;
+$yellow: #ffde84;
+$panGreen: #30b08f;
+$tiffany: #4ab7bd;
+$red: #f37d7f;
+$black: #3d3d3d;
+$light-black: #4d4d4d;
+$gray: #9b9b9b;
+
+// font size
+$font-size-mini: 12px;
+$font-size-small: 13px;
+$font-size-medium: 14px;
+$font-size-larger: 15px;
+$font-size-supper: 16px;
 
 // sidebar
-$menuText:black;
-$menuActiveText:rgb(109, 195, 221);
-$subMenuActiveText:black; // https://github.com/ElemeFE/element/issues/12951
+$menuText: black;
+$menuActiveText: rgb(109, 195, 221);
+$subMenuActiveText: black;
 
-$menuBg:#fff;
-$menuHover:linear-gradient(to right, #E1E7FB, #ffffff);
+$menuBg: #fff;
+$menuHover: linear-gradient(to right, #e1e7fb, #ffffff);
 
-$subMenuBg:#fff;
-$subMenuHover:linear-gradient(to right, #E1E7FB, #ffffff);
+$subMenuBg: #fff;
+$subMenuHover: linear-gradient(to right, #e1e7fb, #ffffff);
 $sideBarWidth: 210px;
-
-// the :export directive is the magic sauce for webpack
-// https://www.bluematador.com/blog/how-to-share-variables-between-js-and-sass
-:export {
-  menuText: $menuText;
-  menuActiveText: $menuActiveText;
-  subMenuActiveText: $subMenuActiveText;
-  menuBg: $menuBg;
-  menuHover: $menuHover;
-  subMenuBg: $subMenuBg;
-  subMenuHover: $subMenuHover;
-  sideBarWidth: $sideBarWidth;
-}

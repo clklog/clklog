@@ -1,403 +1,160 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import OriginView from '@/components/origin-view/index.vue'
+import { getFlowApi } from '@/api/trackingapi/flow'
+import { averageRules, percentage } from '@/utils/percent'
+import { formatTime } from '@/utils/format'
+import riseImg from '@/assets/images/rise.png'
+import declineImg from '@/assets/images/decline.png'
+import { useLatestOnly } from '@/composables/useLatestOnly'
+
+type FlowMetrics = {
+  pv?: number
+  visitCount?: number
+  uv?: number
+  ipCount?: number
+  avgPv?: number
+  avgVisitTime?: number
+  bounceRate?: number
+}
+
+type FlowData = {
+  current?: FlowMetrics
+  previous?: FlowMetrics
+  currentPrediction?: FlowMetrics | null
+  samePeriod?: FlowMetrics
+}
+
+const metricKeys = ['pv', 'visitCount', 'uv', 'ipCount', 'avgPv', 'avgVisitTime', 'bounceRate'] as const
+type MetricKey = (typeof metricKeys)[number]
+
+const props = defineProps<{
+  commonParams: Record<string, unknown>
+  timeTypeFlag?: string
+}>()
+
+const loadingRefresh = ref(false)
+const { next, isLatest } = useLatestOnly()
+const flowData = ref<FlowData | null>(null)
+const timeType = ref('')
+
+const previous = computed(() => flowData.value?.previous || {})
+const current = computed(() => flowData.value?.current || {})
+const currentPrediction = computed(() => flowData.value?.currentPrediction || null)
+const samePeriod = computed(() => flowData.value?.samePeriod || {})
+
+function formatMetric(row: FlowMetrics, key: MetricKey) {
+  const val = row[key]
+  if (key === 'avgPv') return averageRules(val) || '--'
+  if (key === 'avgVisitTime') return val ? formatTime(Math.floor(Number(val))) : '--'
+  if (key === 'bounceRate') return val ? percentage(val) : '--'
+  return val || '--'
+}
+
+function handleCompare(x?: number, y?: number) {
+  return Number(x || 0) > Number(y || 0)
+}
+
+function huanbi(c?: number, p?: number) {
+  if (c && p) return (((c - p) / p) * 100).toFixed(2)
+  return '--'
+}
+
+function tongbi(c?: number, s?: number) {
+  if (c && s) return (((c - s) / s) * 100).toFixed(2)
+  return '--'
+}
+
+function handleClickSessionEvent() {
+  window.open(
+    'https://clklog.com/integration/notes.html#_1-1-%E4%BC%9A%E8%AF%9D%E7%9A%84%E9%9B%86%E6%88%90',
+  )
+}
+
+function getFlow() {
+  const token = next()
+  timeType.value = props.timeTypeFlag || ''
+  loadingRefresh.value = true
+  getFlowApi({ ...props.commonParams })
+    .then((res) => {
+      if (!isLatest(token)) return
+      loadingRefresh.value = false
+      flowData.value = (res.data || null) as FlowData
+    })
+    .catch(() => {
+      if (!isLatest(token)) return
+      loadingRefresh.value = false
+    })
+}
+
+defineExpose({ getFlow })
+</script>
+
 <template>
   <div v-loading="loadingRefresh" class="FlowView block-main public-hoverItem">
-    <div class="block-head" style="margin-bottom: 0px">
-      <div class="block-title">流量概览</div>
+    <div class="block-head" style="margin-bottom: 0; justify-content: space-between">
+      <div class="block-title" style="text-align: left">流量概览</div>
+      <div v-if="current.pv && !current.visitCount" class="session-wrap">
+        <span class="sessionTips" @click="handleClickSessionEvent">
+          会话未集成，请先集成会话插件，查看会话集成方法
+        </span>
+      </div>
     </div>
     <div class="bid-list-page">
-      <originView ref="originView" byFlowView></originView>
+      <OriginView by-flow-view />
       <div class="bid-list-record">
         <div class="bid-list-item1 w157">
-          <!-- <p>今日</p> -->
           <p v-if="timeType == 'day'">今日</p>
           <p v-if="timeType == 'week'">本周</p>
           <p v-if="timeType == 'month'">本月</p>
-          <p v-if="timeType == 'year'">本年</p>
         </div>
-        <div class="bid-list-item w158">
-          <p>{{ current.pv || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p>{{ current.visitCount || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p>{{ current.uv || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p>{{ current.ipCount || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p>{{ averageRulesEvent(current.avgPv) || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p>{{ formatTimeFun(current.avgVisitTime) || "--" }}</p>
-        </div>
-        <div class="bid-list-item w158">
-          <p v-if="current.bounceRate">
-            {{ percentageFun(current.bounceRate) }}
-          </p>
-          <p v-else>--</p>
+        <div v-for="key in metricKeys" :key="`c-${key}`" class="bid-list-item w158">
+          <p>{{ formatMetric(current, key) }}</p>
         </div>
       </div>
-<!-- 昨日 -->
       <div class="bid-list-record">
         <div class="bid-list-item1 w157">
           <p v-if="timeType == 'day'">昨日</p>
           <p v-if="timeType == 'week'">上周</p>
           <p v-if="timeType == 'month'">上月</p>
-          <p v-if="timeType == 'year'">去年</p>
         </div>
-        <div class="bid-list-item w157">
-          <p>{{ previous.pv || "--" }}</p>
-          <!-- <img
-            v-if="previous.pv && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.pv, previous.pv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ previous.visitCount || "--" }}</p>
-          <!-- <img
-            v-if="previous.visitCount && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.visitCount, previous.visitCount)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-
-        <div class="bid-list-item w157">
-          <p>{{ previous.uv || "--" }}</p>
-          <!-- <img
-            v-if="previous.uv && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.uv, previous.uv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ previous.ipCount || "--" }}</p>
-          <!-- <img
-            v-if="previous.ipCount && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.ipCount, previous.ipCount)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ averageRulesEvent(previous.avgPv) || "--" }}</p>
-          <!-- <img
-            v-if="previous.avgPv && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.avgPv, previous.avgPv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ formatTimeFun(previous.avgVisitTime) || "--" }}</p>
-          <!-- <img
-            v-if="previous.avgVisitTime && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.avgVisitTime, previous.avgVisitTime)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
-        </div>
-        <div class="bid-list-item w157">
-          <p>
-            {{ percentageFun(previous.bounceRate) || "--" }}
-          </p>
-          <!-- <img
-            v-if="previous.bounceRate && currentPrediction"
-            class="riseImg"
-            :src="
-              handleCompare(currentPrediction.bounceRate, previous.bounceRate)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          /> -->
+        <div v-for="key in metricKeys" :key="`p-${key}`" class="bid-list-item w157">
+          <p>{{ formatMetric(previous, key) }}</p>
         </div>
       </div>
-
-      <!-- 今日预测 -->
-      <div class="bid-list-record" v-if="currentPrediction">
+      <div v-if="currentPrediction" class="bid-list-record">
         <div class="bid-list-item1 w157">
           <p v-if="timeType == 'day'">今日预测</p>
         </div>
-        <div class="bid-list-item w157">
-          <p>{{ currentPrediction.pv || "--" }}</p>
+        <div v-for="key in metricKeys" :key="`pred-${key}`" class="bid-list-item w157">
+          <p>{{ formatMetric(currentPrediction, key) }}</p>
           <img
-            v-if="currentPrediction.pv"
+            v-if="currentPrediction[key]"
             class="riseImg"
-            :src="
-              handleCompare(previous.pv, currentPrediction.pv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ currentPrediction.visitCount || "--" }}</p>
-          <img
-            v-if="currentPrediction.visitCount"
-            class="riseImg"
-            :src="
-              handleCompare(previous.visitCount, currentPrediction.visitCount)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ currentPrediction.uv || "--" }}</p>
-          <img
-            v-if="currentPrediction.uv"
-            class="riseImg"
-            :src="
-              handleCompare(previous.uv, currentPrediction.uv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-
-        <div class="bid-list-item w157">
-          <p>{{ currentPrediction.ipCount || "--" }}</p>
-          <img
-            v-if="currentPrediction.ipCount"
-            class="riseImg"
-            :src="
-              handleCompare(previous.ipCount, currentPrediction.ipCount)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ averageRulesEvent(currentPrediction.avgPv) || "--" }}</p>
-          <img
-            v-if="currentPrediction.avgPv"
-            class="riseImg"
-            :src="
-              handleCompare(previous.avgPv, currentPrediction.avgPv)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ formatTimeFun(currentPrediction.avgVisitTime) || "--" }}</p>
-          <img
-            v-if="currentPrediction.avgVisitTime"
-            class="riseImg"
-            :src="
-              handleCompare(
-                previous.avgVisitTime,
-                currentPrediction.avgVisitTime
-              )
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>
-            {{ percentageFun(currentPrediction.bounceRate) || "--" }}
-          </p>
-          <img
-            v-if="currentPrediction.bounceRate"
-            class="riseImg"
-            :src="
-              handleCompare(previous.bounceRate, currentPrediction.bounceRate)
-                ? require('@/assets/images/decline.png')
-                : require('@/assets/images/rise.png')
-            "
+            :src="handleCompare(previous[key], currentPrediction[key]) ? declineImg : riseImg"
           />
         </div>
       </div>
-
-      <div style="width: 100%; border-bottom:1px solid #E7EFF9 ;margin: 2px 0px 13px 0;"></div>
-
+      <div style="width: 100%; border-bottom: 1px solid #e7eff9; margin: 2px 0 13px" />
       <div class="bid-list-record">
         <div class="bid-list-item1 w157">
           <p v-if="timeType == 'day'">环比（今日与昨日）</p>
           <p v-if="timeType == 'week'">环比（本周与上周）</p>
           <p v-if="timeType == 'month'">环比（本月与上月）</p>
-          <p v-if="timeType == 'year'">环比（本年与上年）</p>
         </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.pv, previous.pv) }}</p>
-          <p v-if="huanbi(current.pv, previous.pv) != '--'">%</p>
+        <div v-for="key in metricKeys" :key="`h-${key}`" class="bid-list-item w157">
+          <p>{{ huanbi(current[key], previous[key]) }}</p>
+          <p v-if="huanbi(current[key], previous[key]) != '--'">%</p>
           <img
-            v-if="
-              huanbi(current.pv, previous.pv) != '--' &&
-              huanbi(current.pv, previous.pv) < 0
-            "
+            v-if="huanbi(current[key], previous[key]) != '--' && Number(huanbi(current[key], previous[key])) < 0"
             class="declineIcon"
-            src="@/assets/images/decline.png"
+            :src="declineImg"
             alt=""
           />
           <img
-            v-if="
-              huanbi(current.pv, previous.pv) != '--' &&
-              huanbi(current.pv, previous.pv) > 0
-            "
+            v-if="huanbi(current[key], previous[key]) != '--' && Number(huanbi(current[key], previous[key])) > 0"
             class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.visitCount, previous.visitCount) }}</p>
-          <p v-if="huanbi(current.visitCount, previous.visitCount) != '--'">
-            %
-          </p>
-          <img
-            v-if="
-              huanbi(current.visitCount, previous.visitCount) != '--' &&
-              huanbi(current.visitCount, previous.visitCount) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.visitCount, previous.visitCount) != '--' &&
-              huanbi(current.visitCount, previous.visitCount) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.uv, previous.uv) }}</p>
-          <p v-if="huanbi(current.uv, previous.uv) != '--'">%</p>
-          <img
-            v-if="
-              huanbi(current.uv, previous.uv) != '--' &&
-              huanbi(current.uv, previous.uv) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.uv, previous.uv) != '--' &&
-              huanbi(current.uv, previous.uv) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.ipCount, previous.ipCount) }}</p>
-          <p v-if="huanbi(current.ipCount, previous.ipCount) != '--'">%</p>
-          <img
-            v-if="
-              huanbi(current.ipCount, previous.ipCount) != '--' &&
-              huanbi(current.ipCount, previous.ipCount) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.ipCount, previous.ipCount) != '--' &&
-              huanbi(current.ipCount, previous.ipCount) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.avgPv, previous.avgPv) }}</p>
-          <p v-if="huanbi(current.avgPv, previous.avgPv) != '--'">%</p>
-          <img
-            v-if="
-              huanbi(current.avgPv, previous.avgPv) != '--' &&
-              huanbi(current.avgPv, previous.avgPv) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.avgPv, previous.avgPv) != '--' &&
-              huanbi(current.avgPv, previous.avgPv) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.avgVisitTime, previous.avgVisitTime) }}</p>
-          <p v-if="huanbi(current.avgVisitTime, previous.avgVisitTime) != '--'">
-            %
-          </p>
-          <img
-            v-if="
-              huanbi(current.avgVisitTime, previous.avgVisitTime) != '--' &&
-              huanbi(current.avgVisitTime, previous.avgVisitTime) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.avgVisitTime, previous.avgVisitTime) != '--' &&
-              huanbi(current.avgVisitTime, previous.avgVisitTime) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ huanbi(current.bounceRate, previous.bounceRate) }}</p>
-          <p v-if="huanbi(current.bounceRate, previous.bounceRate) != '--'">
-            %
-          </p>
-          <img
-            v-if="
-              huanbi(current.bounceRate, previous.bounceRate) != '--' &&
-              huanbi(current.bounceRate, previous.bounceRate) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              huanbi(current.bounceRate, previous.bounceRate) != '--' &&
-              huanbi(current.bounceRate, previous.bounceRate) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
+            :src="riseImg"
             alt=""
           />
         </div>
@@ -407,168 +164,20 @@
           <p v-if="timeType == 'day'">同比（今日与上周同期）</p>
           <p v-if="timeType == 'week'">同比（本周与上年同期）</p>
           <p v-if="timeType == 'month'">同比（本月与上年同期）</p>
-          <p v-if="timeType == 'year'">同比（本年与上年同期）</p>
         </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.pv, samePeriod.pv) }}</p>
-          <p v-if="tongbi(current.pv, samePeriod.pv) != '--'">%</p>
+        <div v-for="key in metricKeys" :key="`t-${key}`" class="bid-list-item w157">
+          <p>{{ tongbi(current[key], samePeriod[key]) }}</p>
+          <p v-if="tongbi(current[key], samePeriod[key]) != '--'">%</p>
           <img
-            v-if="
-              tongbi(current.pv, samePeriod.pv) != '--' &&
-              tongbi(current.pv, samePeriod.pv) < 0
-            "
+            v-if="tongbi(current[key], samePeriod[key]) != '--' && Number(tongbi(current[key], samePeriod[key])) < 0"
             class="declineIcon"
-            src="@/assets/images/decline.png"
+            :src="declineImg"
             alt=""
           />
           <img
-            v-if="
-              tongbi(current.pv, samePeriod.pv) != '--' &&
-              tongbi(current.pv, samePeriod.pv) > 0
-            "
+            v-if="tongbi(current[key], samePeriod[key]) != '--' && Number(tongbi(current[key], samePeriod[key])) > 0"
             class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.visitCount, samePeriod.visitCount) }}</p>
-          <p v-if="tongbi(current.visitCount, samePeriod.visitCount) != '--'">
-            %
-          </p>
-          <img
-            v-if="
-              tongbi(current.visitCount, samePeriod.visitCount) != '--' &&
-              tongbi(current.visitCount, samePeriod.visitCount) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.visitCount, samePeriod.visitCount) != '--' &&
-              tongbi(current.visitCount, samePeriod.visitCount) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.uv, samePeriod.uv) }}</p>
-          <p v-if="tongbi(current.uv, samePeriod.uv) != '--'">%</p>
-          <img
-            v-if="
-              tongbi(current.uv, samePeriod.uv) != '--' &&
-              tongbi(current.uv, samePeriod.uv) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.uv, samePeriod.uv) != '--' &&
-              tongbi(current.uv, samePeriod.uv) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.ipCount, samePeriod.ipCount) }}</p>
-          <p v-if="tongbi(current.ipCount, samePeriod.ipCount) != '--'">%</p>
-          <img
-            v-if="
-              tongbi(current.ipCount, samePeriod.ipCount) != '--' &&
-              tongbi(current.ipCount, samePeriod.ipCount) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.ipCount, samePeriod.ipCount) != '--' &&
-              tongbi(current.ipCount, samePeriod.ipCount) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.avgPv, samePeriod.avgPv) }}</p>
-          <p v-if="tongbi(current.avgPv, samePeriod.avgPv) != '--'">%</p>
-          <img
-            v-if="
-              tongbi(current.avgPv, samePeriod.avgPv) != '--' &&
-              tongbi(current.avgPv, samePeriod.avgPv) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.avgPv, samePeriod.avgPv) != '--' &&
-              tongbi(current.avgPv, samePeriod.avgPv) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.avgVisitTime, samePeriod.avgVisitTime) }}</p>
-          <p
-            v-if="tongbi(current.avgVisitTime, samePeriod.avgVisitTime) != '--'"
-          >
-            %
-          </p>
-          <img
-            v-if="
-              tongbi(current.avgVisitTime, samePeriod.avgVisitTime) != '--' &&
-              tongbi(current.avgVisitTime, samePeriod.avgVisitTime) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.avgVisitTime, samePeriod.avgVisitTime) != '--' &&
-              tongbi(current.avgVisitTime, samePeriod.avgVisitTime) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
-            alt=""
-          />
-        </div>
-        <div class="bid-list-item w157">
-          <p>{{ tongbi(current.bounceRate, samePeriod.bounceRate) }}</p>
-          <p v-if="tongbi(current.bounceRate, samePeriod.bounceRate) != '--'">
-            %
-          </p>
-          <img
-            v-if="
-              tongbi(current.bounceRate, samePeriod.bounceRate) != '--' &&
-              tongbi(current.bounceRate, samePeriod.bounceRate) < 0
-            "
-            class="declineIcon"
-            src="@/assets/images/decline.png"
-            alt=""
-          />
-          <img
-            v-if="
-              tongbi(current.bounceRate, samePeriod.bounceRate) != '--' &&
-              tongbi(current.bounceRate, samePeriod.bounceRate) > 0
-            "
-            class="riseImg"
-            src="@/assets/images/rise.png"
+            :src="riseImg"
             alt=""
           />
         </div>
@@ -577,135 +186,38 @@
   </div>
 </template>
 
-<script>
-import originView from "@/components/origin-view/index";
-import { getFlowApi } from "@/api/trackingapi/flow";
-import { percentage, averageRules } from "@/utils/percent";
-import { formatTime } from "@/utils/format";
-export default {
-  name: "FlowView",
-  components: { originView },
-  props: {
-    commonParams: {},
-    timeTypeFlag: {},
-  },
-  data() {
-    return {
-      iconShow: true,
-      flowData: null, //流量概览
-      timeType: "",
-      loadingRefresh: false,
-    };
-  },
-  computed: {
-    params() {
-      return Object.assign({}, this.commonParams);
-    },
-    previous() {
-      return this.flowData && this.flowData.previous
-        ? this.flowData.previous
-        : {};
-    },
-    current() {
-      return this.flowData && this.flowData.current
-        ? this.flowData.current
-        : {};
-    },
-    currentPrediction() {
-      return this.flowData && this.flowData.currentPrediction
-        ? this.flowData.currentPrediction
-        : null;
-    },
-    samePeriod() {
-      return this.flowData && this.flowData.samePeriod
-        ? this.flowData.samePeriod
-        : {};
-    },
-  },
-  watch: {},
-  methods: {
-    handleCompare(x, y) {
-      // if (y) {
-      return x > y ? true : false;
-      // }
-      // return;
-    },
-    averageRulesEvent(num) {
-      return averageRules(num);
-    },
-    formatTimeFun(val) {
-      val = Math.floor(val);
-      return formatTime(val);
-    },
-    percentageFun(val) {
-      return percentage(val);
-    },
-    getFlow() {
-      this.timeType = this.timeTypeFlag;
-      this.loadingRefresh = true;
-      getFlowApi(this.params)
-        .then((res) => {
-          this.loadingRefresh = false;
-          this.flowData = res.data;
-        })
-        .catch(() => {
-          this.loadingRefresh = false;
-        });
-    },
-    huanbi(c, p) {
-      if (c && p) {
-        return (((c - p) / p) * 100).toFixed(2);
-      }
-      return "--";
-    },
-    tongbi(c, s) {
-      if (c && s) {
-        return (((c - s) / s) * 100).toFixed(2);
-      }
-      return "--";
-    },
-  },
-};
-</script>
-
 <style lang="scss" scoped>
 .FlowView {
   min-height: 215px;
   background-color: #fff;
+
+  .session-wrap {
+    display: flex;
+    padding-right: 20px;
+    width: 100%;
+    position: absolute;
+    justify-content: center;
+    cursor: auto;
+
+    .sessionTips {
+      min-width: 200px;
+      font-size: 16px;
+      color: red;
+      cursor: pointer;
+      font-weight: 500;
+    }
+  }
+
   .bid-list-page {
-    width: clas(100% -20px);
     display: flex;
     flex-direction: column;
-    .bid-list-header {
-      display: flex;
-      margin-bottom: 21px;
-      .header-name {
-        width: 12.5%;
-        // width: 10%;
-        height: 30px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        position: relative;
-        .icon-question {
-          width: 11.44px;
-          height: 11.44px;
-          margin-left: 12px;
-          cursor: pointer;
-          position: absolute;
-          transform: translate(0, -50%);
-        }
-      }
-      .w156 {
-        font-size: 13px;
-        font-weight: 400;
-        line-height: 14px;
-        color: #4d4d4d;
-      }
-    }
+    white-space: nowrap;
+    overflow: auto;
+
     .bid-list-record {
       display: flex;
       margin-bottom: 11px;
+
       .bid-list-item1 {
         width: 12.5%;
         justify-content: flex-start;
@@ -713,6 +225,7 @@ export default {
         display: flex;
         align-items: center;
       }
+
       .bid-list-item {
         width: 12.5%;
         justify-content: center;
@@ -720,22 +233,21 @@ export default {
         display: flex;
         align-items: center;
       }
-      .declineIcon {
-        width: 9px;
-        height: 11.24px;
-        margin-left: 7px;
-      }
+
+      .declineIcon,
       .riseImg {
         width: 9px;
         height: 11.24px;
         margin-left: 7px;
       }
+
       .w157 {
         font-size: 13px;
         font-weight: 400;
         line-height: 14px;
         color: #4d4d4d;
       }
+
       .w158 {
         font-size: 16px;
         font-weight: bold;
