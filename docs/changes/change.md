@@ -14,7 +14,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 
 - 后端全部模块（api / init / manage / processing / receiver）运行时与编译由 JDK 1.8 升级到 **JDK 17**；
 - 新增公共模块 **clklog-core**（receiver / processing / manage 共用的实体与解析逻辑）；
-- 标准模式 Flink 由 1.16.1 升级：**运行镜像 `flink:1.20.5-java17`**，processing 编译依赖 **1.20.6**（pom `flink.version`）；
+- 标准模式 Flink 由 1.16.1 升级到 **1.20.5**（processing 编译依赖与运行镜像 `flink:1.20.5-java17` 统一）；
 - 服务镜像基础镜像升级为 `eclipse-temurin:17-jre,实际是OpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)`；
 - 2026-12-07 追加基础镜像安全升级：gateway / ui 的 nginx 与 processing 的 Flink 基础镜像（详见升级内容"五"）。
 - 前端 UI 全量重写为 **Vue 3**（详见升级内容"六"）。
@@ -32,7 +32,7 @@ v1.5.0 的主要变化是 **JDK 17 升级与公共模块抽取**：
 | 组件 | v1.4.1 | v1.5.0 |
 | --- | --- | --- |
 | 后端运行时/编译 JDK | 1.8 | **17** |
-| Flink | 1.16.1（`flink:1.16-java8` 镜像） | 运行镜像 **`flink:1.20.5-java17`**；processing 编译依赖 **1.20.6**（`flink.version`），flink-connector-kafka 升级为 `3.4.0-1.20` |
+| Flink | 1.16.1（`flink:1.16-java8` 镜像） | **1.20.5**（编译依赖与运行镜像统一，`flink:1.20.5-java17`），flink-connector-kafka 升级为 `3.4.0-1.20` |
 | 服务镜像基础镜像 | `openjdk:8u342-jdk` | **`eclipse-temurin:17-jre`** |
 | clickhouse-jdbc | 0.4.6（http classifier 变体） | 0.4.6 自包含 jar，并显式补充 `httpclient5 5.4.1` / `httpcore5 5.2.5` |
 

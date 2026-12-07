@@ -12,7 +12,7 @@
 
 以下配置以 `YOUR_DOMAIN` 指代您使用的域名或ip。
 
-> ⚠️ **v1.5.0 起后端各服务（init / manage / api / receiver / processing）运行在 JDK 17 上**，请先按《环境准备说明》安装 JDK 17 与 Flink 1.20.5（含 JDK 17 模块开放配置），并使用 JDK 17 编译后端模块。processing 的编译依赖为 Flink **1.20.6**（pom 中 `flink.version`，Maven 自动解析），部署运行的 Flink 集群/镜像为 **1.20.5**（`flink:1.20.5-java17`）。
+> ⚠️ **v1.5.0 起后端各服务（init / manage / api / receiver / processing）运行在 JDK 17 上**，请先按《环境准备说明》安装 JDK 17 与 Flink 1.20.5（含 JDK 17 模块开放配置），并使用 JDK 17 编译后端模块。processing 编译依赖与运行镜像统一为 Flink **1.20.5**（`flink:1.20.5-java17`）。
 
 ### 编译说明：新增公共模块 clklog-core（v1.5.0 变更）
 
