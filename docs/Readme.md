@@ -10,8 +10,7 @@
 
 # 源码部署说明
 
-- [环境准备说明参考](docs/preparation.md)
-- [应用部署说明参考](docs/deployment.md)
+- [源码安装部署说明](docs/deployment.md)
 
 
 # 版本升级步骤说明
