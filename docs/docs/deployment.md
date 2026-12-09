@@ -34,14 +34,23 @@
 
 1. **Java 环境**：请确保 `java -version` 与 `mvn -version` 中的 Java 版本均为 **17**。
 2. **Node.js 环境**：前端已升级为 Vue 3 + Vite 8，构建必须使用满足 `^22.18.0 || >=24.12.0` 的 Node.js（如 Node 22 LTS）。
-3. **Flink 1.20.5（标准模式）**：Flink 1.20.5 运行在 JDK 17 上时，必须在 Flink 安装目录 `conf/config.yaml` 中配置 JDK 17 模块开放参数与类加载器参数（具体配置见第 9 节），否则作业会报 `InaccessibleObjectException` 并反复重启。
-4. **软件版本验证**：完成安装后建议逐一确认 `java -version`、`mvn -version`、`node -v`、`npm -v`、`nginx -v`、`redis-cli ping`、`clickhouse-client --version`、`mysql --version` 均可正常输出，再继续第 2 节部署服务。
+3. **Flink 1.20.5（标准模式）**：运行在 JDK 17 上时，必须在安装目录 `conf/config.yaml` 中配置模块开放参数和类加载器参数（具体配置见第 9 节）。
+
+   未配置时，作业会报 `InaccessibleObjectException` 并反复重启。
+
+4. **软件版本验证**：安装完成后，先确认下面命令都能正常输出，再继续第 2 节：
+
+   `java -version`、`mvn -version`、`node -v`、`npm -v`、`nginx -v`、`redis-cli ping`、`clickhouse-client --version`、`mysql --version`。
 
 ---
 
 ## 2. 部署前准备与源码编译
 
-本文档以单台 Ubuntu 22.04 服务器为例，使用 `YOUR_DOMAIN` 指代您的服务器 IP 或域名；示例配置文件中的数据库密码均使用默认值（ClickHouse：`default` / `123456`，MySQL：`root` / `123456`，Redis：无密码），实际部署时请按您的环境替换。
+本文档以单台 Ubuntu 22.04 服务器为例，`YOUR_DOMAIN` 指代服务器 IP 或域名。
+
+示例里的数据库密码使用默认值：ClickHouse `default` / `123456`，MySQL `root` / `123456`，Redis 无密码。
+
+实际部署时请换成您自己的环境。
 
 请确认已完成第 1 节的组件安装，并已将 `clklog-1.5.0` 源码上传或解压至服务器（本文假设源码根目录为 `/usr/local/src/clklog-1.5.0`）。
 
@@ -65,7 +74,9 @@
 
 ### 2.3 编译全部后端模块
 
-后端采用 `clklog/pom.xml` 聚合管理（包含 `clklog-core`、`clklog-init`、`clklog-api`、`clklog-manage`、`clklog-receiver`、`clklog-processing`）。请确保 `java -version` 为 **JDK 17** 后执行一次性编译：
+后端由 `clklog/pom.xml` 聚合管理，包含 `clklog-core`、`clklog-init`、`clklog-api`、`clklog-manage`、`clklog-receiver`、`clklog-processing`。
+
+请先确认 `java -version` 为 **JDK 17**，再一次性编译：
 
 ```bash
 cd /usr/local/src/clklog-1.5.0/clklog
@@ -114,7 +125,7 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 
 ## 4. 部署初始化服务 clklog-init（必须最先启动）
 
-`clklog-init` 负责自动初始化 ClickHouse 数据库（创建 `clklog` 库及全部表）并定时执行统计聚合 SQL。
+ClkLog 初始化服务，用于 ClickHouse 数据库初始化和定时脚本任务配置。
 
 1. 创建工作目录并复制 jar 与 `scripts` 脚本目录：
 
@@ -203,6 +214,8 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 ---
 
 ## 5. 部署管理接口 clklog-manage
+
+ClkLog 管理接口，提供 clklog-ui 前端的项目管理、账号管理及数据清洗过滤接口。
 
 1. 创建工作目录并复制 jar 与 `setting` 词表目录：
 
@@ -293,6 +306,8 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 
 ## 6. 部署统计接口 clklog-api
 
+ClkLog 统计接口，提供 clklog-ui 前端各维度数据的查询与统计分析接口。
+
 1. 创建工作目录并复制 jar：
 
    ```bash
@@ -380,6 +395,8 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 
 ## 7. 编译部署前端 clklog-ui
 
+ClkLog 前端项目，用于统计分析展示和系统相关功能配置。
+
 `clklog-ui` 基于 **Vue 3 + Vite 8 + TypeScript 6 + Element Plus + Pinia** 构建，需使用 Node.js `^22.18.0 || >=24.12.0`。
 
 1. 安装依赖：
@@ -405,7 +422,11 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
    };
    ```
 
-   > 💡 推荐保持 `/api` 与 `/manage` 相对路径，由第 10 节配置的 Nginx 统一反向代理，既支持 IP 访问也支持域名或 HTTPS 访问；若前后端分离部署在不同域名下，再改为 `"http://YOUR_DOMAIN/api"` 和 `"http://YOUR_DOMAIN/manage"`。
+   > 💡 推荐保持 `/api` 与 `/manage` 相对路径，由第 10 节的 Nginx 统一反向代理。
+   >
+   > 这样 IP、域名和 HTTPS 都可以访问。
+   >
+   > 前后端如果部署在不同域名，再改为 `"http://YOUR_DOMAIN/api"` 和 `"http://YOUR_DOMAIN/manage"`。
 
    *(可选)* 如需在本地通过 `npm run dev`（Vite 端口 `5173`）调试，可修改 `vite.config.ts` 顶部的 `proxyTarget` 地址后启动。
 
@@ -420,6 +441,8 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 ---
 
 ## 8. 部署接收服务 clklog-receiver
+
+ClkLog 数据接收服务，用于接收客户端通过神策 SDK 埋点采集的日志；快速模式写入 ClickHouse，标准模式写入 Kafka。
 
 1. 创建工作目录并复制 jar、`iplib` 和 `project-setting.json`：
 
@@ -512,11 +535,17 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 
 ## 9. 部署处理服务 clklog-processing（仅标准模式需要）
 
+ClkLog 数据处理服务，依托 Flink 消费 Kafka 数据并写入 ClickHouse。
+
 > 如果选择**快速模式**（`enable-simple-version: true`），请跳过本节，直接执行第 10 节。
 
 1. **配置 Flink 1.20.5 JDK 17 模块开放参数（必须，否则作业反复重启）**：
 
-   Flink 1.20.5 运行在 JDK 17 上时，作业内部的 Kryo 序列化需要开放 `java.base` 相关模块，否则会报 `InaccessibleObjectException`。在 Flink 安装目录（例如 `/usr/local/services/flink-1.20.5/conf/config.yaml`）末尾追加以下配置并重启 Flink 集群：
+   Flink 1.20.5 运行在 JDK 17 上时，作业里的 Kryo 序列化需要开放 `java.base` 相关模块。
+
+   否则会报 `InaccessibleObjectException`。
+
+   在 Flink 安装目录末尾追加下面的配置，例如 `/usr/local/services/flink-1.20.5/conf/config.yaml`，然后重启 Flink 集群：
 
    ```yaml
    classloader:
@@ -527,11 +556,17 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
          all: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED"
    ```
 
-   > ⚠️ `env.java.opts.all` 的值必须整体用英文双引号包裹；建议同时确保 `taskmanager.numberOfTaskSlots` >= 4，然后执行 `./bin/stop-cluster.sh && ./bin/start-cluster.sh` 使配置生效。
+   > ⚠️ `env.java.opts.all` 的值必须整体用英文双引号包起来。
+   >
+   > 建议同时保证 `taskmanager.numberOfTaskSlots` >= 4。
+   >
+   > 然后执行 `./bin/stop-cluster.sh && ./bin/start-cluster.sh`，让配置生效。
 
 2. **展平 multi-release jar（关键步骤，不可省略）**：
 
-   Flink 子类加载器不解析 jar 包内 `META-INF/versions/` 目录，提交前必须执行展平脚本，否则作业运行阶段连接 ClickHouse 会报 `NoClassDefFoundError`：
+   Flink 子类加载器不会解析 jar 里的 `META-INF/versions/`。
+
+   提交前必须先执行展平脚本，否则作业连接 ClickHouse 时会报 `NoClassDefFoundError`：
 
    ```bash
    cd /usr/local/src/clklog-1.5.0/clklog
@@ -599,7 +634,9 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 
 ## 10. 配置 Nginx 网关路由
 
-1. 创建 Nginx 站点配置 `/etc/nginx/conf.d/clklog.conf`（如系统存在默认 `/etc/nginx/sites-enabled/default` 占用 80 端口，建议先移除或注释）：
+1. 创建 Nginx 站点配置 `/etc/nginx/conf.d/clklog.conf`。
+
+   如果系统自带的 `/etc/nginx/sites-enabled/default` 占用了 80 端口，先删掉或注释掉：
 
    ```bash
    rm -f /etc/nginx/sites-enabled/default
@@ -710,4 +747,4 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
    curl -i "http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a"
    ```
 
-   SDK 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
+   SDK 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/integration/reference.html)

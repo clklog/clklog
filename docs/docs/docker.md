@@ -21,7 +21,11 @@ docker --version
 docker compose version
 ```
 
-> ⚠️ 请确保服务器 **`80`** 端口未被占用。标准模式还会使用 `8081`、`8123`、`9000`、`3306`、`9092`、`2181` 端口；若仅本机或公网暴露，建议通过防火墙限制数据库和 Flink 端口访问。
+> ⚠️ 请确保服务器 **`80`** 端口未被占用。
+>
+> 标准模式还会使用 `8081`、`8123`、`9000`、`3306`、`9092`、`2181`。
+>
+> 若只在本机或公网暴露，建议用防火墙限制数据库和 Flink 端口。
 
 ### 服务器最低配置要求
 
@@ -34,14 +38,21 @@ docker compose version
 
 ## 2. 部署模式
 
-ClkLog Docker Compose 提供两种部署模式。下载、解压、目录初始化和配置确认的步骤相同，差别只在启动命令，以及验证时要确认的服务。两种模式共用同一份持久化数据目录 `clklog_dc_data/`，后续可以按第 4 节互相切换。
+ClkLog Docker Compose 提供两种部署模式。
+
+下载、解压、目录初始化和配置确认的步骤相同。差别只在启动命令，以及验证时要确认的服务。
+
+两种模式共用持久化目录 `clklog_dc_data/`，后续可以按第 4 节互相切换。
 
 | 模式 | 编排文件 | 数据链路 | 适用场景 |
 | --- | --- | --- | --- |
 | **快速模式** | `docker-compose-clklog-simple.yml` | 采集数据由 `clklog-receiver` 直接写入 ClickHouse | 中小规模流量、资源有限、快速体验（不含 Kafka / Zookeeper / Flink） |
 | **标准模式** | `docker-compose-clklog-full.yml` | 采集数据先写入 Kafka，再由 Flink（`clklog-processing`）消费处理后写入 ClickHouse | 中大规模流量、需要高吞吐缓冲与流式处理 |
 
-后文用 `<compose-file>` 表示当前模式的编排文件：快速模式为 `docker-compose-clklog-simple.yml`，标准模式为 `docker-compose-clklog-full.yml`。
+后文用 `<compose-file>` 表示当前模式的编排文件。
+
+- 快速模式：`docker-compose-clklog-simple.yml`
+- 标准模式：`docker-compose-clklog-full.yml`
 
 ---
 
@@ -91,12 +102,19 @@ bash clklog_init.sh
 
 ### 3.3 确认配置（可选）
 
-- `.env` 文件中已预置 `CLKLOG_VER=v1.5.0` 与默认数据库账号密码；如需自定义密码，请在首次启动前修改 `.env`（`CK_USER_PWD`、`MYSQL_ROOT_PASSWORD`、`TOKEN_SECRET` 等）。
-- `clklog_dc_config/ui/config.js` 默认配置为相对路径 `BASE_API: "/api"` 与 `BASE_API_MANAGE: "/manage"`，通过 `http://YOUR_DOMAIN/` 即可自动适配 IP 或域名访问，通常**无需修改**。
+- `.env` 已预置 `CLKLOG_VER=v1.5.0` 和默认数据库账号密码。
+
+  如需自定义密码，请在首次启动前修改 `.env` 中的 `CK_USER_PWD`、`MYSQL_ROOT_PASSWORD`、`TOKEN_SECRET`。
+
+- `clklog_dc_config/ui/config.js` 默认使用相对路径 `BASE_API: "/api"`、`BASE_API_MANAGE: "/manage"`。
+
+  通过 `http://YOUR_DOMAIN/` 访问时会自动适配 IP 或域名，通常**无需修改**。
 
 ### 3.4 启动服务
 
-在 `clklog-docker-compose` 目录下执行对应模式的启动命令。首次启动会自动拉取镜像并初始化 MySQL / ClickHouse，约需 1～3 分钟。
+在 `clklog-docker-compose` 目录下执行对应模式的启动命令。
+
+首次启动会拉取镜像，并初始化 MySQL / ClickHouse，大约 1～3 分钟。
 
 快速模式：
 
@@ -128,7 +146,9 @@ docker compose -f docker-compose-clklog-full.yml up -d
    docker compose -f docker-compose-clklog-full.yml ps -a
    ```
 
-   `init-kafka` 是一次性初始化容器，创建 `clklog` topic 后状态变为 `Exited (0)` 属于正常现象。其余常驻服务（含 `zookeeper`、`kafka`、`jobmanager`、`taskmanager`）均为 `Up` / `healthy`。
+   `init-kafka` 是一次性初始化容器。创建 `clklog` topic 后状态变为 `Exited (0)`，属于正常现象。
+
+   其余常驻服务（含 `zookeeper`、`kafka`、`jobmanager`、`taskmanager`）均为 `Up` / `healthy`。
 
 2. 两种模式都访问以下地址（将 `YOUR_DOMAIN` 替换为服务器 IP 或域名）：
 
@@ -143,7 +163,7 @@ docker compose -f docker-compose-clklog-full.yml up -d
    - **Flink 后台**：`http://YOUR_DOMAIN/flink/#/overview`
    - `clklog-processing` 作业处于 `RUNNING` 状态。
 
-4. 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
+4. 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/integration/reference.html)
 
 ---
 
@@ -151,7 +171,9 @@ docker compose -f docker-compose-clklog-full.yml up -d
 
 两种模式共用 `clklog_dc_data/`。在 `clklog-docker-compose` 目录内执行下列命令。
 
-> ⚠️ 停止服务时**不要添加 `-v` 参数**，也不要删除 `clklog_dc_data/` 目录，否则会丢失已有数据。
+> ⚠️ 停止服务时**不要添加 `-v` 参数**，也不要删除 `clklog_dc_data/`。
+>
+> 否则会丢失已有数据。
 
 ### 4.1 快速模式切换为标准模式
 
@@ -195,4 +217,10 @@ docker compose -f docker-compose-clklog-simple.yml up -d
   docker compose -f <compose-file> down
   ```
 
-- **首次启动后若 `clklog-manage` 或 `clklog-api` 报数据库或表不存在**：通常是 MySQL 或 ClickHouse 首次建表尚未完成。等待 30 秒，或执行 `docker compose -f <compose-file> restart clklog-manage clklog-api`。
+- **首次启动后若 `clklog-manage` 或 `clklog-api` 报数据库或表不存在**：
+
+  通常是 MySQL 或 ClickHouse 首次建表还没完成。等待 30 秒，或执行：
+
+  ```bash
+  docker compose -f <compose-file> restart clklog-manage clklog-api
+  ```
