@@ -4,637 +4,677 @@
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
 | **代码版本号**   | v1.5.0    |
-| **版本发布时间** | 2026-11-30 |
+| **版本发布时间** | 2026-12-11 |
 
-# 应用部署
+## 1. 部署前准备与源码编译
 
-## 1.准备 linux 服务器
+本文档以单台 Ubuntu 22.04 服务器为例，使用 `YOUR_DOMAIN` 指代您的服务器 IP 或域名；示例配置文件中的数据库密码均使用默认值（ClickHouse：`default` / `123456`，MySQL：`root` / `123456`，Redis：无密码），实际部署时请按您的环境替换。
 
-以下配置以 `YOUR_DOMAIN` 指代您使用的域名或ip。
+请先确认已完成《环境准备文档》中的全部组件安装，并已将 `clklog-1.5.0` 源码上传或解压至服务器（本文假设源码根目录为 `/usr/local/src/clklog-1.5.0`）。
 
-> ⚠️ **v1.5.0 起后端各服务（init / manage / api / receiver / processing）运行在 JDK 17 上**，请先按《环境准备说明》安装 JDK 17 与 Flink 1.20.5（含 JDK 17 模块开放配置），并使用 JDK 17 编译后端模块。processing 编译依赖与运行镜像统一为 Flink **1.20.5**（`flink:1.20.5-java17`）。
+### 1.1 运行模式说明
 
-### 编译说明：新增公共模块 clklog-core（v1.5.0 变更）
+- **快速模式**：`clklog-receiver` 将日志直接写入 ClickHouse，无需部署 Zookeeper、Kafka、Flink 与 `clklog-processing`。
+- **标准模式**：`clklog-receiver` 将日志写入 Kafka，由 Flink 运行 `clklog-processing` 消费处理后写入 ClickHouse。
 
-v1.5.0 新增公共模块 `clklog-core`（`com.zcunsoft:clklog-core:1.0.0`），将原先在 receiver / processing 两边重复维护的实体（LogBean、PathRule、ProjectSetting、Region）与解析逻辑（ExtractUtil、CIDRUtils、ObjectMapperUtil、IOUtil）统一收口。**各模块的依赖关系如下**：
+### 1.2 端口规划（单机部署）
 
-| 模块 | 依赖 clklog-core | 说明 |
+为避免端口冲突，各服务规划端口如下：
+
+| 服务 | 端口 | 说明 |
 | --- | --- | --- |
-| clklog-receiver | ✅ 是 | 埋点数据解析逻辑（ExtractUtil 等）来自 core |
-| clklog-processing | ✅ 是 | Flink 侧解析逻辑与 receiver 共用同一份 |
-| clklog-manage | ✅ 是 | 共用 IOUtil 等工具类 |
-| clklog-api | ❌ 否 | 本版本无代码变更，可独立编译 |
-| clklog-init | ❌ 否 | 本版本无代码变更，可独立编译 |
+| `clklog-init` | `8001` | ClickHouse 建库建表及定时统计计算 |
+| `clklog-receiver` | `8002` | 埋点日志接收服务 |
+| `clklog-api` | `8087` | 统计分析查询接口 |
+| `clklog-manage` | `8091` | 项目、账号及过滤规则管理接口 |
+| `Flink Web UI` | `8081` | 仅标准模式，Flink 控制台 |
+| `Nginx` | `80` | 统一入口与前端静态资源服务 |
 
-**build 时的处理**：后端由 `clklog/pom.xml` 聚合。在该目录执行一次构建时，Maven reactor 会按依赖先编译 `clklog-core`，再编译依赖它的模块，不需要先单独 `mvn install`：
+### 1.3 编译全部后端模块
+
+后端采用 `clklog/pom.xml` 聚合管理（包含 `clklog-core`、`clklog-init`、`clklog-api`、`clklog-manage`、`clklog-receiver`、`clklog-processing`）。请确保 `java -version` 为 **JDK 17** 后执行一次性编译：
 
 ```bash
-# 在聚合 POM 所在目录一次打出全部后端模块（core / init / api / manage / receiver / processing）
-mvn -f clklog/pom.xml clean package
-
-# 只构建某一个服务及其依赖（例如 manage，会自动带上 clklog-core）
-mvn -f clklog/pom.xml -pl clklog-manage -am clean package
+cd /usr/local/src/clklog-1.5.0/clklog
+mvn clean package -DskipTests
 ```
 
-**运行时无需单独部署 `clklog-core.jar`**：它只是编译期依赖，processing 的 `jar-with-dependencies` 与 receiver / manage 的 Spring Boot 可执行 jar 已将其内嵌，各服务的部署方式与之前版本一致。CI 同样在 `clklog/pom.xml` 上构建，由 `-am` 带上 `clklog-core`。
+编译成功后，各服务产物路径如下：
+- `clklog-init/target/clklog-init-1.3.1.jar`
+- `clklog-manage/target/clklog-manage-1.3.1.jar`
+- `clklog-api/target/clklog-api-1.3.1.jar`
+- `clklog-receiver/target/clklog-receiver-1.3.1.jar`
+- `clklog-processing/target/clklog-processing-1.3.1-jar-with-dependencies.jar`
 
-## 2.数据库初始化
+> 💡 **说明**：公共模块 `clklog-core` 已在构建过程中自动打包进各业务服务的 jar 中，**运行时无需单独部署 `clklog-core.jar`**。
 
-1. 解压[docker安装镜像文件],根据镜像目录`clklog_dc_config\init\` 下的`mysql_clklog.sql`文件创建mysql实例schema和表。
+---
 
-```
-mysql -u root -p < PATH_TO_SQL_FILE
-```
+## 2. 数据库与消息队列初始化
 
-2. 在kafka中创建队列clklog
+### 2.1 初始化 MySQL
 
-  ```
-  /usr/local/services/kafka_2.12-3.3.1/bin/kafka-topics.sh --create --bootstrap-server 127.0.0.1:9092 --replication-factor 1 --partitions 6 --topic clklog
-  ```
+执行建库建表脚本（会自动创建 `clklog` 数据库、数据表、默认管理员账号 `admin`/`clklog` 以及默认项目 `clklogapp`）：
 
-<br>
-
-## 3. 部署初始化服务 clklog-init
-
-ClkLog初始化服务，用于clickhouse数据库初始化和定时脚本任务配置。
-
-1. 编译应用程序
-
-2. 上传程序文件
-在目录`/usr/local/services/`中创建`clklog-init`目录并将文件包`clklog-init.jar`、配置文件`application.yml`以及源码中的`scripts文件夹`拷贝进去，代码如下：
-
-  ```
-  cd /usr/local/services/
-  mkdir clklog-init
-  
-  # 为防止出现权限问题导致脚本不能执行，建议上传完脚本以后执行以下代码
-  chmod 500 clklog-init.jar
-  ```
-
-3. 修改配置文件，设置$开头的变量
-根据前面安装的组件配置，修改`application.yml`中`clickhouse`、`mysql`相关配置，代码如下
-
-```
-  server:
-    port: 8001
-  logging:
-    file:
-      path: log
-  spring:
-    application.name: clklog-init
-    datasource:
-  # clickhouse 配置
-      clickhouse:
-        jdbc-url: jdbc:clickhouse://$clickhouse_host:8123/default
-        username: default
-        password: 123456
-  init:
-    # clklog数据库名
-      log-db: clklog
-    # 是否启用计划执行
-      quartz-enabled: true
-    # 各脚本的cron配置，calc-in-order为false时有效
-      quartz:
-        area_detail_bydate: '0 */1 * * * ?'
-        visituri_summary_bydate: '0 */1 * * * ?'
-        flow_trend_bydate: '0 */1 * * * ?'
-        flow_trend_byhour: '0 */1 * * * ?'
-        searchword_detail_bydate: '0 */1 * * * ?'
-        channel_detail_bydate: '0 */1 * * * ?'
-        device_detail_bydate: '0 */1 * * * ?'
-        sourcesite_detail_bydate: '0 */1 * * * ?'
-        crashed_detail_bydate: '0 */1 * * * ?'
-        user_pv_bydate: '0 */1 * * * ?'
-        user_visit_bydate: '0 */1 * * * ?'
-        user_visittime_bydate: '0 */1 * * * ?'
-        visitor_detail_bydate: '0 */1 * * * ?'
-        visitor_life_bydate: '0 */1 * * * ?'
-        visituri_detail_bydate: '0 */1 * * * ?'
-        visitor_detail_byinfo: '0 */1 * * * ?'
-        visitor_detail_bysession: '0 */1 * * * ?'
+```bash
+mysql -u root -p123456 < /usr/local/src/clklog-1.5.0/clklog/clklog-init/scripts_init/mysql/mysql_clklog.sql
 ```
 
-## 4.部署管理接口 clklog-manage
+验证表是否导入成功：
 
-ClkLog管理接口，提供clklog-ui前端项目管理、账号管理及数据清洗过滤相关接口。
+```bash
+mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
+```
 
-1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明）
-2. 上传程序文件
-拷贝`clklog-manage.jar`包、源码里的`setting文件夹`和`application.yml`文件至`/usr/local/services/clklog-manage`目录：
+### 2.2 创建 Kafka Topic（仅标准模式需要）
 
-  ```
-  cd /usr/local/services
-  mkdir /usr/local/services/clklog-manage
-  chmod 500 clklog-manage.jar
-  ```
+```bash
+/usr/local/services/kafka_2.12-3.3.1/bin/kafka-topics.sh \
+  --create --if-not-exists \
+  --bootstrap-server 127.0.0.1:9092 \
+  --replication-factor 1 \
+  --partitions 6 \
+  --topic clklog
+```
 
-3. 修改配置文件，设置$开头的变量
-根据前面安装的组件配置，修改`application.yml`中的相关配置，代码如下：
+---
 
-  ```
-  springdoc:
-    swagger-ui:
-      enabled: true
-      tagsSorter: alpha
-    api-docs:
-      path: /api/manage/v3/api-docs
-      enabled: true
-    group-configs:
-      - group: 'default'
-        paths-to-match: '/**'
-        packages-to-scan: com.zcunsoft.clklog.manage.controllers, com.zcunsoft.clklog.sysmgmt.controllers
-  server:
-    port: 8091
-  spring:
-    application.name: clklog-manage
-    datasource:
-      mysql:
-        jdbc-url: jdbc:mysql://$mysql_host:3306/clklog?characterEncoding=UTF-8&useTimezone=true&serverTimezone=GMT%2B8
-        username: $mysql_user
-        password: $mysql_pass
-        driver-class-name: com.mysql.cj.jdbc.Driver
-      clickhouse:
-        jdbc-url: jdbc:clickhouse://$clickhouse_host:8123/clklog
-        username: $clickhouse_user
-        password: $clickhouse_pass
-        driver-class-name: com.clickhouse.jdbc.ClickHouseDriver
-    jpa:
-      show-sql: false
+## 3. 部署初始化服务 clklog-init（必须最先启动）
 
-    redis:
-      # 单机配置
-      host: $redis_host
-      port: 6379
-      password: $redis_pass
-    # 哨兵配置
-    # sentinel:
-    #  master: gct
-    #  nodes: $node1:26379,$node2:26379,$node3:26379
-  token:
-    # 令牌自定义标识
-    header: Authorization
-    # 令牌密钥
-    secret: c609737e578978eccc64cef4be680
-    # 令牌有效期（默认30分钟）
-    expireTime: 300
-  logging:
-    file:
-      path: log
-  clklog-common:
-    access-control-allow-origin-patterns: "*"
-    anonymous-method-list: /auth/login
-  clklog-manage:
-    log-store-path:
-  ```
+`clklog-init` 负责自动初始化 ClickHouse 数据库（创建 `clklog` 库及全部表）并定时执行统计聚合 SQL。
+
+1. 创建工作目录并复制 jar 与 `scripts` 脚本目录：
+
+   ```bash
+   mkdir -p /usr/local/services/clklog-init
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-init/target/clklog-init-1.3.1.jar /usr/local/services/clklog-init/clklog-init.jar
+   cp -r /usr/local/src/clklog-1.5.0/clklog/clklog-init/scripts /usr/local/services/clklog-init/
+   chmod 500 /usr/local/services/clklog-init/clklog-init.jar
+   ```
+
+2. 创建配置文件 `/usr/local/services/clklog-init/application.yml`：
+
+   ```bash
+   cat > /usr/local/services/clklog-init/application.yml <<'EOF'
+   server:
+     port: 8001
+   logging:
+     file:
+       path: log
+   spring:
+     application.name: clklog-init
+     datasource:
+       clickhouse:
+         jdbc-url: jdbc:clickhouse://localhost:8123/default
+         username: default
+         password: 123456
+         driver-class-name: com.clickhouse.jdbc.ClickHouseDriver
+         socket_timeout: 300000
+   init:
+     log-db: clklog
+     quartz-enabled: true
+     event-session-across-day: 2
+     quartz:
+       area_detail_bydate: '0 */1 * * * ?'
+       visituri_summary_bydate: '0 */1 * * * ?'
+       flow_trend_bydate: '0 */1 * * * ?'
+       flow_trend_byhour: '0 */1 * * * ?'
+       searchword_detail_bydate: '0 */1 * * * ?'
+       channel_detail_bydate: '0 */1 * * * ?'
+       device_detail_bydate: '0 */1 * * * ?'
+       sourcesite_detail_bydate: '0 */1 * * * ?'
+       crashed_detail_bydate: '0 */1 * * * ?'
+       user_pv_bydate: '0 */1 * * * ?'
+       user_visit_bydate: '0 */1 * * * ?'
+       user_visittime_bydate: '0 */1 * * * ?'
+       visitor_detail_bydate: '0 */1 * * * ?'
+       visitor_life_bydate: '0 */1 * * * ?'
+       visituri_detail_bydate: '0 */1 * * * ?'
+       visitor_detail_byinfo: '0 */1 * * * ?'
+       visitor_detail_bysession: '0 */1 * * * ?'
+   EOF
+   ```
+
+3. 创建 systemd 服务并启动（务必设置 `WorkingDirectory` 以便程序读取同目录下的 `application.yml` 和 `scripts`）：
+
+   ```bash
+   cat > /etc/systemd/system/clklog-init.service <<'EOF'
+   [Unit]
+   Description=clklog-init
+   After=syslog.target network.target
+
+   [Service]
+   WorkingDirectory=/usr/local/services/clklog-init
+   ExecStart=/usr/local/services/clklog-init/clklog-init.jar
+   SuccessExitStatus=143
+   Restart=on-failure
+   RestartSec=10
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+
+   systemctl daemon-reload
+   systemctl enable --now clklog-init
+   ```
+
+4. 等待约 15 秒后，验证 ClickHouse `clklog` 数据库与表是否已自动建好：
+
+   ```bash
+   sleep 15
+   clickhouse-client -u default --password 123456 -q "SHOW TABLES FROM clklog"
+   ```
+
+   能看到多张统计表和 `log_analysis` 表即说明初始化成功；若为空可查看 `/usr/local/services/clklog-init/log/` 或 `journalctl -u clklog-init -n 50`。
+
+---
+
+## 4. 部署管理接口 clklog-manage
+
+1. 创建工作目录并复制 jar 与 `setting` 词表目录：
+
+   ```bash
+   mkdir -p /usr/local/services/clklog-manage
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-manage/target/clklog-manage-1.3.1.jar /usr/local/services/clklog-manage/clklog-manage.jar
+   cp -r /usr/local/src/clklog-1.5.0/clklog/clklog-manage/setting /usr/local/services/clklog-manage/
+   chmod 500 /usr/local/services/clklog-manage/clklog-manage.jar
+   ```
+
+2. 创建配置文件 `/usr/local/services/clklog-manage/application.yml`：
+
+   ```bash
+   cat > /usr/local/services/clklog-manage/application.yml <<'EOF'
+   springdoc:
+     swagger-ui:
+       enabled: true
+       tagsSorter: alpha
+     api-docs:
+       path: /manage/v3/api-docs
+       enabled: true
+     group-configs:
+       - group: 'default'
+         paths-to-match: '/**'
+         packages-to-scan: com.zcunsoft.clklog.manage.controllers,com.zcunsoft.clklog.sysmgmt.controllers
+   server:
+     port: 8091
+   spring:
+     application.name: clklog-manage
+     datasource:
+       mysql:
+         jdbc-url: jdbc:mysql://localhost:3306/clklog?characterEncoding=UTF-8&useTimezone=true&serverTimezone=GMT%2B8
+         username: root
+         password: 123456
+         driver-class-name: com.mysql.cj.jdbc.Driver
+       clickhouse:
+         jdbc-url: jdbc:clickhouse://localhost:8123/clklog
+         username: default
+         password: 123456
+         driver-class-name: com.clickhouse.jdbc.ClickHouseDriver
+     redis:
+       host: localhost
+       port: 6379
+       database: 0
+       password:
+   token:
+     header: Authorization
+     secret: c609737e578978eccc64cef4be680
+     expireTime: 300
+   logging:
+     file:
+       path: log
+   clklog-common:
+     access-control-allow-origin-patterns: "*"
+     anonymous-method-list: /auth/login
+   clklog-manage:
+     log-store-path: /usr/local/services/clklog-receiver/log
+   EOF
+   ```
+
+   > ⚠️ `token.secret` 必须与下文 `clklog-api` 的 `token.secret` 保持完全一致，否则登录后统计查询接口会鉴权失败。
+
+3. 创建 systemd 服务并启动：
+
+   ```bash
+   cat > /etc/systemd/system/clklog-manage.service <<'EOF'
+   [Unit]
+   Description=clklog-manage
+   After=syslog.target network.target
+
+   [Service]
+   WorkingDirectory=/usr/local/services/clklog-manage
+   ExecStart=/usr/local/services/clklog-manage/clklog-manage.jar
+   SuccessExitStatus=143
+   Restart=on-failure
+   RestartSec=10
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+
+   systemctl daemon-reload
+   systemctl enable --now clklog-manage
+   systemctl status clklog-manage --no-pager
+   ```
+
+---
 
 ## 5. 部署统计接口 clklog-api
 
-ClkLog统计接口，提供clklog-ui前端各维度数据查询统计分析接口。
-
-1. 编译应用程序
-
-2. 上传程序文件
-
-   拷贝`clklog-api.jar`包和`application.yml`文件至`/usr/local/services/clklog-api`目录：
-
-    ```
-    cd /usr/local/services
-    mkdir /usr/local/services/clklog-api
-    chmod 500 clklog-api.jar
-    ```
-
-3. 修改配置文件
-
-    根据前面安装的组件配置，修改`application.yml`中的相关配置，代码如下：
-
-    ```
-    springdoc:
-      swagger-ui:
-        enabled: true
-        tagsSorter: alpha
-      api-docs:
-        path: /api/v3/api-docs
-        enabled: true
-      group-configs:
-        - group: 'default'
-          paths-to-match: '/**'
-          packages-to-scan: com.zcunsoft.clklog.api.controllers
-    server:
-      port: 8087
-    spring:
-      application.name: clklog-api
-      datasource:
-        clickhouse:
-          jdbc-url: jdbc:clickhouse://localhost:8123/clklog
-          username: default
-          password: 123456
-          driver-class-name: com.clickhouse.jdbc.ClickHouseDriver
-          connection-timeout: 20000
-          maximum-pool-size: 5
-      redis:
-        host: 10.10.220.37
-        port: 6379
-        database: 0
-        password:
-    token:
-      header: Authorization
-      secret: c609737e578978eccc64cef4be680
-      expireTime: 300
-    logging:
-      file:
-        path: log
-    clklog-common:
-      access-control-allow-origin: "*"
-    clklog-api:
-      # 默认前端埋点project默认名称，一般不用修改
-      project-name: clklogapp    
-    ```
-
-4. 创建服务
-
-    ```
-    vim /etc/systemd/system/clklog-api.service
-    ```
-
-    内容如下：
-
-    ```
-    [Unit]
-    Description=clklog-api
-    After=syslog.target
-
-    [Service]
-    ExecStart=/usr/local/services/clklog-api/clklog-api.jar
-    SuccessExitStatus=143
-
-    [Install]
-    WantedBy=multi-user.target
-    ```
-
-    更新服务
-
-    ```
-    systemctl daemon-reload
-    ```
-
-5. 启动应用程序
-
-    ```
-    systemctl start clklog-api
-    ```
-
-<br>
-
-## 6. 统计后台前端展示 clklog-ui
-
-ClkLog前端项目，**v1.5.0 起已重写为 Vue 3**（Vite 8 + TypeScript 6 + Element Plus + Pinia，原 Vue 2 + vue-cli/webpack4 方案废弃）。
-
-> ⚠️ 构建环境要求：Node.js **`^22.18.0 || >=24.12.0`**（Vite 8 工具链要求）、npm >= 10；旧版所需的 `NODE_OPTIONS=--openssl-legacy-provider` 已不再需要。
-
-1. 开发环境编译前端应用程序
-
-    本地前端代码运行步骤参考：
-
-    1）安装依赖
-
-    ```
-    npm ci
-    ```
-
-    2）修改相关配置
-
-    ```
-    # 本地环境接口服务代理配置修改
-    # 修改 vite.config.ts 文件顶部 proxyTarget 的代理地址
-    '/DEV-API' 的 'target' 为 clklog-api 接口地址 'http://YOUR_DOMAIN/api'
-    '/DEV-API-MANAGE' 的 'target' 为 clklog-manage 接口地址 'http://YOUR_DOMAIN/manage'
-
-    # 生产环境接口服务代理配置修改
-    # 方式一、先修改 public/config.js 文件中配置，再发布
-
-        BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
-        BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage 接口地址
-
-        npm run build        # 先 type-check（vue-tsc）再 vite build
-
-    # 方式二、发布后修改代理配置
-        npm run build 
-
-        dist/config.js
-        BASE_API: "http://YOUR_DOMAIN/api"           // clklog-api 接口地址
-        BASE_API_MANAGE: "http://YOUR_DOMAIN/manage" // clklog-manage 接口地址
-    ```
-
-    3）启动服务
-
-    ```
-    npm run dev        # Vite 开发服务，默认端口 5173
-    ```
-
-    4）浏览器访问
-
-    接入埋点代码后，当统计后台前端展示页面能够正常显示统计相关数据，说明整个流程正常运行。
-
-2. 打包
-
-    ```
-    npm run build        # 含 type-check（vue-tsc）；仅构建可用 npm run build-only
-    ```
-
-3. 部署
-
-   将`dist`目录文件拷贝至web服务器（nginx或者apache或iis）。
-
-4. 登录验证
-   此时您可访问http://YOUR_DOMAIN/ ，验证部署成果。
-   预置账号密码为 admin/clklog。
-
-## 7.部署接收服务 clklog-receiver
-
-ClkLog数据接收服务，用于接收客户端项目通过神策SDK埋点后采集的日志数据并存入kafka。
-
-1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明）
-
-2. 上传程序文件
-
-    在目录`/usr/local/services/`中创建`clklog-receiver`目录并将文件包`clklog-receiver.jar`、配置文件`application.yml`以及源码中的`iplib`文件夹和`project-setting.json`文件拷贝进去，代码如下：
-
-    ```
-    cd /usr/local/services/
-    mkdir clklog-receiver
-
-    # 为防止出现权限问题导致脚本不能执行，建议上传完脚本以后执行以下代码
-    chmod 500 clklog-receiver.jar
-    ```
-
-3. 修改配置文件
-
-    根据前面安装的组件配置，修改`application.yml`中`redis`、`kafka`相关配置，代码如下：
-
-    ```
-     spring:
-      kafka:
-        # bootstrap-servers的值根据kafka配置文件里的listeners的值进行配置。
-        bootstrap-servers: localhost:9092
-      redis:
-        # 单机配置
-        host: localhost
-        port: 6379
-        # password: 
-        # 哨兵配置
-        # sentinel:
-        # master: gct
-        # nodes: 10.100.2.1:26379,10.100.2.2:26379,10.100.2.3:26379
-      kafka:
-      bootstrap-servers: 10.10.220.188:9092
-      producer: # 生产者
-        client-id: "clklog-producer-group"
-        retries: 3 # 设置大于 0 的值，则客户端会将发送失败的记录重新发送
-        topic: clklog
-        acks: 0
-        key-serializer: org.apache.kafka.common.serialization.StringSerializer
-        value-serializer: org.apache.kafka.common.serialization.StringSerializer
-        properties:
-        linger:
-          ms: 1000
-      listener:
-        ack-mode: MANUAL_IMMEDIATE
-    receiver: 
-      # resource-path 默认为空，如果资源及配置文件(iplib,app-setting.json)不与jar同目录，则修改为它们的父路径，否则无需配置。
-      resource-path:  
-      # enable-simple-version 默认为false, 表示日志存入kafka，由flink处理后存入clickhouse；当值为true时，表示日志直接存入clickhouse，无需安装kafka和flink。配置修改后需重启clklog-receiver服务。
-      enable-simple-version: false
-      access-control-allow-origin-patterns: "*"
-    ```
-
-4. 创建服务
-
-    ```
-    vim /etc/systemd/system/clklog-receiver.service
-    ```
-
-    内容如下：
-
-    ```
-    [Unit]
-    Description=clklog-receiver
-    After=syslog.target
-
-    [Service]
-    ExecStart=/usr/local/services/clklog-receiver/clklog-receiver.jar
-    SuccessExitStatus=143
-
-    [Install]
-    WantedBy=multi-user.target
-    ```
-
-    更新服务配置
-
-    ```
-    systemctl daemon-reload
-    ```
-
-5. 启动应用程序
-
-    ```
-    systemctl start clklog-receiver
-    ```
-
-## 8.部署处理服务 clklog-processing
-
-ClkLog数据处理服务，依托flink，消费kafka数据并存入clickhouse。
-
-1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明；打包产物为 `jar-with-dependencies`，放入 Flink 前需展平 multi-release jar，见该节第 4 步说明）
-
-2. 上传程序文件
-
-    在目录`/usr/local/services/`中创建`clklog-processing`目录并将文件包`clklog-processing-jar-with-dependencies.jar`、 配置文件`config.properties`以及源码中的`iplib`文件夹和`project-setting.json`文件拷贝拷进去，代码如下：
-
-    ```
-    cd /usr/local/services/
-    mkdir /usr/local/services/clklog-processing
-   
-    # 为防止出现权限问题导致脚本不能执行，建议上传完脚本以后执行以下代码
-    chmod 500  clklog-processing-jar-with-dependencies.jar
-    ```
-
-3. 修改配置项
-
+1. 创建工作目录并复制 jar：
+
+   ```bash
+   mkdir -p /usr/local/services/clklog-api
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-api/target/clklog-api-1.3.1.jar /usr/local/services/clklog-api/clklog-api.jar
+   chmod 500 /usr/local/services/clklog-api/clklog-api.jar
    ```
 
-    vim config.properties
+2. 创建配置文件 `/usr/local/services/clklog-api/application.yml`：
 
-    # clickhouse 数据库连接配置
-    clickhouse.host=localhost:8123
-    clickhouse.database=clklog
-    clickhouse.username=default
-    clickhouse.password=123456
+   ```bash
+   cat > /usr/local/services/clklog-api/application.yml <<'EOF'
+   springdoc:
+     swagger-ui:
+       enabled: true
+       tagsSorter: alpha
+     api-docs:
+       path: /api/v3/api-docs
+       enabled: true
+     group-configs:
+       - group: 'default'
+         paths-to-match: '/**'
+         packages-to-scan: com.zcunsoft.clklog.api.controllers
+   server:
+     port: 8087
+   spring:
+     application.name: clklog-api
+     security:
+       user:
+         name: admin
+         password: clklog-actuator-password
+     datasource:
+       clickhouse:
+         jdbc-url: jdbc:clickhouse://localhost:8123/clklog
+         username: default
+         password: 123456
+         driver-class-name: com.clickhouse.jdbc.ClickHouseDriver
+         connection-timeout: 20000
+         socket-timeout: 60000
+         maximum-pool-size: 5
+     redis:
+       host: localhost
+       port: 6379
+       database: 0
+       password:
+   token:
+     header: Authorization
+     secret: c609737e578978eccc64cef4be680
+     expireTime: 300
+   logging:
+     file:
+       path: log
+   clklog-common:
+     access-control-allow-origin-patterns: "*"
+   clklog-api:
+     project-name: clklogapp
+   EOF
+   ```
 
-    # kafka 连接配置
-    kafka.bootstrap.server=localhost:9092
-    kafka.clklog-topic=clklog
-    kafka.clklog-group-id=clklog-group
-    
-    # flink 配置
-    flink.clklog-data-source-name=ClklogKafkaSource
-    flink.checkpoint=file:///usr/local/services/clklog-processing/checkpoints
-    flink.parallelism=1
-    
-    # processing-file-location 默认为空，如果资源及配置文件(iplib,app-setting.json)不与jar同目录，则修改为它们的父路径，否则无需配置
-    processing-file-location=
-    
-    # redis 配置
-    redis.host=localhost
-    redis.port=6379
-    redis.password=
-    redis.database=0
-    redis.pool.max-active=3
-    redis.pool.max-idle=3
-    redis.pool.min-idle=0
-    redis.pool.max-wait=-1
-    ```
+3. 创建 systemd 服务并启动：
 
-4. 启动应用程序
+   ```bash
+   cat > /etc/systemd/system/clklog-api.service <<'EOF'
+   [Unit]
+   Description=clklog-api
+   After=syslog.target network.target
 
-    ```
-    cd /usr/local/services/clklog-processing
+   [Service]
+   WorkingDirectory=/usr/local/services/clklog-api
+   ExecStart=/usr/local/services/clklog-api/clklog-api.jar
+   SuccessExitStatus=143
+   Restart=on-failure
+   RestartSec=10
 
-   /usr/local/services/flink-1.20.5/bin/flink run [-s file: /usr/local/services/clklog-processing/checkpoints/41f3b324752da77ed7821033d45d1d2f/chk-2737882] -c com.zcunsoft.clklog.analysis.entry.JieXiJson /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
-    ```
+   [Install]
+   WantedBy=multi-user.target
+   EOF
 
-    其中 `-s` 参数为`checkpoint`位置。对于中断后再执行的任务，需要指定该参数，如不指定则从头开始消费`kafka`消息。
+   systemctl daemon-reload
+   systemctl enable --now clklog-api
+   systemctl status clklog-api --no-pager
+   ```
 
-    > ⚠️ **v1.5.0 说明**：processing 基于 Flink 1.20.5 + JDK 17，提交作业前必须按《环境准备说明》在 Flink 配置（`conf/config.yaml`）中配置 `env.java.opts.all` 的 `--add-opens` 与 `classloader.check-leaked-classloader: false`，否则作业会因 Kryo 序列化报 `InaccessibleObjectException` 而反复重启。打包产物 `clklog-processing-jar-with-dependencies.jar` 在放入 Flink 前需执行源码中的 `clklog-processing/scripts/flatten_mr_jar.py` 展平 multi-release jar（Flink 子类加载器不解析 MR jar），CI 流程已自动处理，手工部署时请勿省略。
+---
 
-## 9. nginx 路由配置参考
+## 6. 编译部署前端 clklog-ui
 
-1. 确认您使用的nginx捆绑了with-http_auth_request_module模组
+`clklog-ui` 基于 **Vue 3 + Vite 8 + TypeScript 6 + Element Plus + Pinia** 构建，需使用 Node.js `^22.18.0 || >=24.12.0`。
 
-    ```
-    # 执行如下命令，确认输出包含 --with-http_auth_request_module
+1. 安装依赖：
 
-    nginx -V 2>&1 | grep -- 'http_auth_request_module'
+   ```bash
+   cd /usr/local/src/clklog-1.5.0/clklog/clklog-ui
+   npm ci
+   ```
 
-    # 如果没有，请重新安装nginx
+2. 修改生产环境接口配置文件 `public/config.js`（也可在打包后的 `dist/config.js` 中直接修改）：
 
-    ```
+   ```js
+   window.globalConfig = {
+     BASE_API: "/api",
+     BASE_API_MANAGE: "/manage",
+     BASE_API_AUTHMANAGE: "/manage",
+     BASE_API_UPSAPI: "",
+     clklog_api_timeout: 120,
+     clklog_api_load_maxtime: 120,
+     copyRight: "ClkLog",
+     is_clklog_demo_environment: false,
+     copyRightUrl: "https://clklog.com/#/introduce",
+   };
+   ```
 
-2. 创建配置文件，设置路由
+   > 💡 推荐保持 `/api` 与 `/manage` 相对路径，由第 9 节配置的 Nginx 统一反向代理，既支持 IP 访问也支持域名或 HTTPS 访问；若前后端分离部署在不同域名下，再改为 `"http://YOUR_DOMAIN/api"` 和 `"http://YOUR_DOMAIN/manage"`。
 
-    ```
-    vim /etc/nginx/conf.d/clklog.conf
-    ```
+   *(可选)* 如需在本地通过 `npm run dev`（Vite 端口 `5173`）调试，可修改 `vite.config.ts` 顶部的 `proxyTarget` 地址后启动。
 
-    内容如下，注意替换`YOUR_DOMAIN`为您为监控后台配置的域名：
+3. 编译打包并部署静态文件到 Nginx 默认目录：
 
-    ```
-    upstream clklog_api_server {
-            server localhost:8087;
-        }
+   ```bash
+   npm run build
+   rm -rf /usr/share/nginx/html/*
+   cp -r dist/* /usr/share/nginx/html/
+   ```
 
-    upstream clklog_receiver_server {
-            server localhost:8002;
-        }
+---
 
-    upstream clklog_flink_server{
-            server localhost:8081;
-    }
-    upstream clklog_manage_server{
-            server localhost:8091;
-    }
+## 7. 部署接收服务 clklog-receiver
 
-    server {
-        listen 80;
-        listen [::]:80;
-        server_name localhost YOUR_DOMAIN;
+1. 创建工作目录并复制 jar、`iplib` 和 `project-setting.json`：
 
-    location / {
-                root   /usr/share/nginx/html;
-                index  index.html index.htm;
-                proxy_set_header Host $host;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            }
+   ```bash
+   mkdir -p /usr/local/services/clklog-receiver/log
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-receiver/target/clklog-receiver-1.3.1.jar /usr/local/services/clklog-receiver/clklog-receiver.jar
+   cp -r /usr/local/src/clklog-1.5.0/clklog/clklog-receiver/iplib /usr/local/services/clklog-receiver/
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-receiver/project-setting.json /usr/local/services/clklog-receiver/
+   chmod 500 /usr/local/services/clklog-receiver/clklog-receiver.jar
+   ```
 
-    location /receiver/ {
-                proxy_pass http://clklog_receiver_server/;
-                proxy_set_header Host $host:$server_port;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            }
-    location /api/manage/ {
-            proxy_pass http://clklog_manage_server/;
-            proxy_set_header Host $host:$server_port;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        }
+2. 创建配置文件 `/usr/local/services/clklog-receiver/application.yml`：
 
-    location /api/manage/v3/ {
-            proxy_pass http://clklog_manage_server/manage/v3/;
-            proxy_set_header Host $host:$server_port;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        }
+   > ⚠️ 请注意 `receiver.enable-simple-version` 参数：
+   > - **快速模式**填 `true`（日志直接入 ClickHouse）；
+   > - **标准模式**填 `false`（日志写入 Kafka，由 Flink 处理入库）。
 
-    location /api/ {
-                proxy_pass http://clklog_api_server/;
-                proxy_set_header Host $host:$server_port;
-            }
+   ```bash
+   cat > /usr/local/services/clklog-receiver/application.yml <<'EOF'
+   server:
+     port: 8002
+   logging:
+     file:
+       path: log
+   spring:
+     application.name: clklog-receiver
+     redis:
+       host: localhost
+       port: 6379
+       database: 0
+       password:
+     kafka:
+       bootstrap-servers: localhost:9092
+       producer:
+         client-id: "clklog-producer-group"
+         retries: 3
+         topic: clklog
+         acks: 0
+         key-serializer: org.apache.kafka.common.serialization.StringSerializer
+         value-serializer: org.apache.kafka.common.serialization.StringSerializer
+         properties:
+           linger:
+             ms: 1000
+       listener:
+         ack-mode: MANUAL_IMMEDIATE
+     datasource:
+       clickhouse:
+         jdbc-url: jdbc:clickhouse://localhost:8123/clklog
+         username: default
+         password: 123456
+   receiver:
+     thread-count: 2
+     project-list: clklogapp
+     resource-path:
+     enable-simple-version: true
+     access-control-allow-origin-patterns: "*"
+     max-request-size: 2097152
+     enable-check-project-token: false
+     client-ip-region-expire-days: 7
+   EOF
+   ```
 
-    location /api/v3/ {
-                proxy_pass http://clklog_api_server/api/v3/;
-                proxy_set_header Host $host:$server_port;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            }
-    #因安全问题，建议限制flink后台访问
-    location /clklog_flink/ {
-                proxy_pass http://clklog_flink_server/;
-                proxy_set_header Host $host:$server_port;
-            }
+   > 若部署**标准模式**，请将上面配置文件中的 `enable-simple-version: true` 改为 `enable-simple-version: false`。
 
-    }
+3. 创建 systemd 服务并启动：
 
-    ```
+   ```bash
+   cat > /etc/systemd/system/clklog-receiver.service <<'EOF'
+   [Unit]
+   Description=clklog-receiver
+   After=syslog.target network.target
 
-2. 重启nginx
+   [Service]
+   WorkingDirectory=/usr/local/services/clklog-receiver
+   ExecStart=/usr/local/services/clklog-receiver/clklog-receiver.jar
+   SuccessExitStatus=143
+   Restart=on-failure
+   RestartSec=10
 
-    ```
-    systemctl restart nginx
-    ```
+   [Install]
+   WantedBy=multi-user.target
+   EOF
 
-## 10. 部署环境验证
+   systemctl daemon-reload
+   systemctl enable --now clklog-receiver
+   systemctl status clklog-receiver --no-pager
+   ```
 
-1. Flink后台地址
+---
 
-    ```
-    http://YOUR_DOMAIN:8081/
-    ```
+## 8. 部署处理服务 clklog-processing（仅标准模式需要）
 
-2. 日志接收地址
+> 如果选择**快速模式**（`enable-simple-version: true`），请跳过本节，直接执行第 9 节。
 
-    ```
-    http://YOUR_DOMAIN/receiver/api/gp
-    ```
+1. **配置 Flink 1.20.5 JDK 17 模块开放参数（必须，否则作业反复重启）**：
 
-3. 接口地址
+   Flink 1.20.5 运行在 JDK 17 上时，作业内部的 Kryo 序列化需要开放 `java.base` 相关模块，否则会报 `InaccessibleObjectException`。在 Flink 安装目录（例如 `/usr/local/services/flink-1.20.5/conf/config.yaml`）末尾追加以下配置并重启 Flink 集群：
 
-    ```
-    统计接口说明地址
-    http://YOUR_DOMAIN/api/doc.html#/home
+   ```yaml
+   classloader:
+     check-leaked-classloader: false
+   env:
+     java:
+       opts:
+         all: "--add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED"
+   ```
 
-    管理接口说明地址
-    http://YOUR_DOMAIN/api/manage/doc.html#/home
+   > ⚠️ `env.java.opts.all` 的值必须整体用英文双引号包裹；建议同时确保 `taskmanager.numberOfTaskSlots` >= 4，然后执行 `./bin/stop-cluster.sh && ./bin/start-cluster.sh` 使配置生效。
 
-    ```
+2. **展平 multi-release jar（关键步骤，不可省略）**：
 
-4. 前端地址
-   clklog-ui用户名密码为 admin/clklog
+   Flink 子类加载器不解析 jar 包内 `META-INF/versions/` 目录，提交前必须执行展平脚本，否则作业运行阶段连接 ClickHouse 会报 `NoClassDefFoundError`：
 
-    ```
-    http://YOUR_DOMAIN/
-    ```
+   ```bash
+   cd /usr/local/src/clklog-1.5.0/clklog
+   python3 clklog-processing/scripts/flatten_mr_jar.py \
+     clklog-processing/target/clklog-processing-1.3.1-jar-with-dependencies.jar
+   ```
 
-## 10. sdk 埋点集成
+3. 创建工作目录并复制展平后的 jar、`iplib` 与 `project-setting.json`：
 
-   埋点代码接入方式参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
+   ```bash
+   mkdir -p /usr/local/services/clklog-processing/checkpoints
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-processing/target/clklog-processing-1.3.1-jar-with-dependencies.jar \
+     /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
+   cp -r /usr/local/src/clklog-1.5.0/clklog/clklog-processing/iplib /usr/local/services/clklog-processing/
+   cp /usr/local/src/clklog-1.5.0/clklog/clklog-processing/project-setting.json /usr/local/services/clklog-processing/
+   chmod 644 /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
+   ```
+
+4. 创建配置文件 `/usr/local/services/clklog-processing/config.properties`：
+
+   ```bash
+   cat > /usr/local/services/clklog-processing/config.properties <<'EOF'
+   clickhouse.host=localhost:8123
+   clickhouse.database=clklog
+   clickhouse.username=default
+   clickhouse.password=123456
+   kafka.bootstrap.server=localhost:9092
+   kafka.clklog-topic=clklog
+   kafka.clklog-group-id=clklog-group
+   flink.clklog-data-source-name=ClklogKafkaSource
+   flink.checkpoint=file:///usr/local/services/clklog-processing/checkpoints
+   flink.parallelism=1
+   processing-file-location=/usr/local/services/clklog-processing
+   redis.host=localhost
+   redis.port=6379
+   redis.password=
+   redis.database=0
+   redis.pool.max-active=3
+   redis.pool.max-idle=3
+   redis.pool.min-idle=0
+   redis.pool.max-wait=-1
+   EOF
+   ```
+
+5. 提交 Flink 作业（务必先 `cd` 进入 `/usr/local/services/clklog-processing` 目录）：
+
+   ```bash
+   cd /usr/local/services/clklog-processing
+   /usr/local/services/flink-1.20.5/bin/flink run -d \
+     -c com.zcunsoft.clklog.analysis.entry.JieXiJson \
+     /usr/local/services/clklog-processing/clklog-processing-jar-with-dependencies.jar
+   ```
+
+   > 如需从历史 checkpoint 恢复任务，可追加 `-s file:///usr/local/services/clklog-processing/checkpoints/<job-id>/chk-<num>` 参数。
+
+6. 验证 Flink 作业状态：
+
+   ```bash
+   /usr/local/services/flink-1.20.5/bin/flink list
+   ```
+
+   确认 `clklog-processing` 处于 `RUNNING` 状态。
+
+---
+
+## 9. 配置 Nginx 网关路由
+
+1. 创建 Nginx 站点配置 `/etc/nginx/conf.d/clklog.conf`（如系统存在默认 `/etc/nginx/sites-enabled/default` 占用 80 端口，建议先移除或注释）：
+
+   ```bash
+   rm -f /etc/nginx/sites-enabled/default
+   cat > /etc/nginx/conf.d/clklog.conf <<'EOF'
+   upstream clklog_api_server {
+       server 127.0.0.1:8087;
+   }
+
+   upstream clklog_receiver_server {
+       server 127.0.0.1:8002;
+   }
+
+   upstream clklog_manage_server {
+       server 127.0.0.1:8091;
+   }
+
+   upstream clklog_flink_server {
+       server 127.0.0.1:8081;
+   }
+
+   server {
+       listen 80;
+       listen [::]:80;
+       server_name _;
+
+       location / {
+           root /usr/share/nginx/html;
+           index index.html index.htm;
+           try_files $uri $uri/ /index.html;
+       }
+
+       location /receiver/ {
+           proxy_pass http://clklog_receiver_server/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+
+       location /manage/ {
+           proxy_pass http://clklog_manage_server/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+
+       location /manage/v3/ {
+           proxy_pass http://clklog_manage_server/manage/v3/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+
+       location /api/ {
+           proxy_pass http://clklog_api_server/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+
+       location /api/v3/ {
+           proxy_pass http://clklog_api_server/api/v3/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+
+       # 仅标准模式需要；生产环境建议添加 IP 白名单或 Basic Auth 保护
+       location /flink/ {
+           proxy_pass http://clklog_flink_server/;
+           proxy_set_header Host $host:$server_port;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+   }
+   EOF
+   ```
+
+2. 校验配置并重载 Nginx：
+
+   ```bash
+   nginx -t
+   systemctl reload nginx
+   ```
+
+---
+
+## 10. 部署验证与埋点接入
+
+1. **检查服务运行状态**：
+
+   ```bash
+   systemctl status clklog-init clklog-manage clklog-api clklog-receiver nginx --no-pager
+   ```
+
+2. **验证功能访问地址**（将 `YOUR_DOMAIN` 替换为您的服务器 IP 或域名）：
+
+   - **前端管理后台**：`http://YOUR_DOMAIN/`（预置账号：`admin`，密码：`clklog`）
+   - **统计接口文档**：`http://YOUR_DOMAIN/api/doc.html`
+   - **管理接口文档**：`http://YOUR_DOMAIN/manage/doc.html`
+   - **埋点接收接口**：`http://YOUR_DOMAIN/receiver/api/gp`
+   - **Flink 后台（仅标准模式）**：`http://YOUR_DOMAIN/flink/#/overview`
+
+3. **埋点接入测试**：
+
+   访问埋点测试地址确认接口返回成功：
+
+   ```bash
+   curl -i "http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a"
+   ```
+
+   SDK 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)

@@ -1,230 +1,216 @@
-# ClkLog Docker安装部署说明
+# ClkLog Docker 安装部署说明
 
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
 | **代码版本号**   | v1.5.0    |
-| **版本发布时间** | 2026-11-30 |
+| **版本发布时间** | 2026-12-11 |
 
-[TOC]
+## 1. 环境准备
 
-# docker 安装说明
+### 软件依赖
 
-## 环境准备
+- 操作系统：Linux（建议 **Ubuntu 22.04**）
+- **Docker**：建议 24+
+- **Docker Compose**：建议 2.27.0+（内置 `docker compose` 子命令）
 
-操作系统：Ubuntu（建议版本 22.04）
+验证环境命令：
 
-软件依赖：
+```bash
+docker --version
+docker compose version
+```
 
-- docker（建议版本24+）
-- docker compose （建议使用最新的版本2.27.0)
+> ⚠️ 请确保服务器 **`80`** 端口未被占用（标准模式还会使用 `8081`、`8123`、`9000`、`3306`、`9092`、`2181` 端口，若仅本机或公网暴露建议通过防火墙限制数据库和 Flink 端口访问）。
 
-> ⚠️ **v1.5.0 说明**：业务镜像已升级至 JDK 17 运行时（服务镜像基于 `eclipse-temurin:17-jre`），标准模式的 Flink 升级为 **1.20.5**（镜像 `flink:1.20.5-java17`），gateway/ui 的 nginx 基础镜像安全升级为 **1.30.8**。前端 UI 已重写为 **Vue 3**（Vite 8，镜像由 CI 构建，部署方式不变）。新版编排文件的 flink 容器已包含 JDK 17 模块开放（`--add-opens`）与 `classloader.check-leaked-classloader: false` 配置，**升级时必须替换编排文件**，只改镜像 tag 会因缺少该配置导致 flink 作业反复重启。
+### 服务器最低配置要求
 
-服务器最低配置要求：
+- 处理器：双核 2.5GHz 或更高（推荐 4 核）
+- 内存：8GB RAM 或更高
+- 存储空间：至少 50GB 可用硬盘空间
+- 网络：可靠的网络连接（用于拉取容器镜像，带宽建议 10Mbps+）
 
-- 处理器：双核2.5GHz或更高
-- 内存：8GB RAM或更高
-- 存储空间：至少50GB可用硬盘空间
-- 网络：可靠的网络连接，带宽至少为10Mbps
+---
 
-## 安装介绍
+## 2. 部署模式介绍
 
-   Clklog Docker Compose包含标准模式和快速模式两种。
+ClkLog Docker Compose 提供两种部署模式，可根据业务量级与服务器资源选择，后续可随时互相切换：
 
-   快速模式：表示日志直接存入clickhouse。
+| 模式 | 编排文件 | 数据链路 | 适用场景 |
+| --- | --- | --- | --- |
+| **快速模式** | `docker-compose-clklog-simple.yml` | 采集数据由 `clklog-receiver` 直接写入 ClickHouse | 中小规模流量、资源有限、快速体验（不含 Kafka / Zookeeper / Flink） |
+| **标准模式** | `docker-compose-clklog-full.yml` | 采集数据先写入 Kafka，再由 Flink（`clklog-processing`）消费处理后写入 ClickHouse | 中大规模流量、需要高吞吐缓冲与流式处理 |
 
-   标准模式：采集日志数据先存入kafka，经由flink处理后再存入clickhouse。
+---
 
-   安装过程中可以根据实际需求选择采用标准模式还是快速模式，后续过程可以切换模式。
+## 3. 快速模式安装
 
-## 快速模式安装
+### 3.1 下载并解压部署包
 
-### 准备
+1. 下载 `clklog-docker-compose-v1.5.0.tar.gz`（任选其一即可）：
 
-1. 下载 ClkLog Docker Compose配置文件，参考代码如下
+   - GitHub 下载：
 
-- github 镜像下载
+     ```bash
+     curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     ```
 
-    ```
-   curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
-    ```
+   - Gitee 下载：
 
-- gitee 镜像下载
+     ```bash
+     curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     ```
 
-    ```
-   curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
-    ```
+   - GitCode 下载：
 
-- gitcode 镜像下载
+     ```bash
+     curl -L -O https://gitcode.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     ```
 
-    ```
-   curl -L -O https://gitcode.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
-    ```
+2. 解压并进入部署目录：
 
+   ```bash
+   tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
+   cd clklog-docker-compose
+   ```
 
-2. 拷贝镜像,并解压镜像文件，参考代码如下：
+### 3.2 初始化数据目录权限
 
-    ```
-    tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
-    cd clklog-docker-compose 
-    ```
+在 `clklog-docker-compose` 目录内执行初始化脚本，创建持久化数据目录并设置对应容器用户权限：
 
-3. 执行目录初始化脚本，代码如下：
+```bash
+bash clklog_init.sh
+```
 
-    ```
-    mkdir -p clklog_dc_data/redis
-    chown 999 clklog_dc_data/redis
-    mkdir -p   clklog_dc_data/processing/checkpoints
-    chown 9999 clklog_dc_data/processing/checkpoints
-    chgrp 9999 clklog_dc_data/processing/checkpoints
-    mkdir -p   clklog_dc_data/zookeeper
-    chown 1001 clklog_dc_data/zookeeper
-    chgrp 1001 clklog_dc_data/zookeeper
-    mkdir -p   clklog_dc_data/kafka
-    chown 1001 clklog_dc_data/kafka
-    chgrp 1001 clklog_dc_data/kafka
+> 该脚本会创建以下目录并授权：
+> - `clklog_dc_data/redis`（UID `999`）
+> - `clklog_dc_data/processing/checkpoints`（UID/GID `9999`）
+> - `clklog_dc_data/zookeeper`、`clklog_dc_data/kafka`（UID/GID `1001`）
 
-    ```
+### 3.3 确认配置（可选）
 
-### 启动
+- `.env` 文件中已预置 `CLKLOG_VER=v1.5.0` 与默认数据库账号密码；如需自定义密码，请在首次启动前修改 `.env`（`CK_USER_PWD`、`MYSQL_ROOT_PASSWORD`、`TOKEN_SECRET` 等）。
+- `clklog_dc_config/ui/config.js` 默认配置为相对路径 `BASE_API: "/api"` 与 `BASE_API_MANAGE: "/manage"`，通过 `http://YOUR_DOMAIN/` 即可自动适配 IP 或域名访问，通常**无需修改**。
 
-1. 执行安装命令
+### 3.4 启动与验证
 
-   在`clklog-docker-compose`目录下执行以下命令：
+1. 在 `clklog-docker-compose` 目录下启动全部服务（首次启动会自动拉取镜像并初始化 MySQL/ClickHouse，约需 1～3 分钟）：
 
-    ```
-    docker compose -f docker-compose-clklog-simple.yml up -d
-    ```
+   ```bash
+   docker compose -f docker-compose-clklog-simple.yml up -d
+   ```
 
-2. 查看容器状态
+2. 查看容器运行状态：
 
-    ```
-    docker compose -f docker-compose-clklog-simple.yml ps -a
-    ```
+   ```bash
+   docker compose -f docker-compose-clklog-simple.yml ps -a
+   ```
 
-    ![image](https://clklog.com/assets/imgs/simple_container.png)  
+   等待约 30～60 秒让 `mysql`、`clickhouse`、`clklog-init` 完成初始化后，确认各业务容器均显示为 `Up` / `healthy`。
 
-3. 验证镜像是否安装成功
+3. 访问以下地址验证部署结果（将 `YOUR_DOMAIN` 替换为服务器 IP 或域名）：
 
-   - 前端地址： <http://YOUR_DOMAIN/>  
-       - 登录账号/密码：admin/clklog
-  
-   - 统计接口说明地址： <http://YOUR_DOMAIN/api/doc.html>
+   - **前端管理后台**：`http://YOUR_DOMAIN/`
+     - 默认登录账号：`admin`，密码：`clklog`
+   - **统计接口文档**：`http://YOUR_DOMAIN/api/doc.html`
+   - **管理接口文档**：`http://YOUR_DOMAIN/manage/doc.html`
+   - **埋点接收测试**：`http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a`
 
-   - 埋点数据接收地址： <http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a>
+4. 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
 
-### 埋点代码接入
+---
 
-   埋点代码接入方式参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
+## 4. 标准模式安装
 
-## 标准模式安装
+### 4.1 下载、解压与初始化目录
 
-### 准备
+1. 下载 `clklog-docker-compose-v1.5.0.tar.gz`（下载命令同第 3.1 节），解压并进入目录：
 
-1. 下载 ClkLog Docker Compose配置文件，参考代码如下
+   ```bash
+   tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
+   cd clklog-docker-compose
+   ```
 
-- github 镜像下载
+2. 执行目录初始化脚本：
 
-    ```
-   curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
-    ```
+   ```bash
+   bash clklog_init.sh
+   ```
 
-- gitee 镜像下载
+### 4.2 启动与验证
 
-    ```
-   curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
-    ```
+1. 在 `clklog-docker-compose` 目录下启动标准模式全部服务（含 Zookeeper、Kafka、Flink `jobmanager` 与 `taskmanager`）：
 
-2. 拷贝镜像,并解压镜像文件，参考代码如下：
+   ```bash
+   docker compose -f docker-compose-clklog-full.yml up -d
+   ```
 
-    ```
-    tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
-    cd clklog-docker-compose 
-    ```
-<!-- 
-3. 根据实际情况修改`.env`文件中的默认配置：
+2. 查看容器运行状态：
 
-    ```
-    #[Clickhouse]
-    # clickhouse用户名
-    CK_USER_NAME=default 
-    # clickhouse密码
-    CK_USER_PWD=clklogpwd 
+   ```bash
+   docker compose -f docker-compose-clklog-full.yml ps -a
+   ```
 
-    #[ClkLog]
-    # clklog数据库名称
-    CLKLOG_LOG_DB=clklog    
-    ``` -->
+   注意：`init-kafka` 为一次性初始化容器，自动创建 `clklog` topic 后状态变为 `Exited (0)` 属正常现象；其余常驻服务均为 `Up` / `healthy`。
 
-3. 执行目录初始化脚本，代码如下：
+3. 访问以下地址验证部署结果（将 `YOUR_DOMAIN` 替换为服务器 IP 或域名）：
 
-    ```
-    mkdir -p clklog_dc_data/redis
-    chown 999 clklog_dc_data/redis
-    mkdir -p   clklog_dc_data/processing/checkpoints
-    chown 9999 clklog_dc_data/processing/checkpoints
-    chgrp 9999 clklog_dc_data/processing/checkpoints
-    mkdir -p   clklog_dc_data/zookeeper
-    chown 1001 clklog_dc_data/zookeeper
-    chgrp 1001 clklog_dc_data/zookeeper
-    mkdir -p   clklog_dc_data/kafka
-    chown 1001 clklog_dc_data/kafka
-    chgrp 1001 clklog_dc_data/kafka
+   - **前端管理后台**：`http://YOUR_DOMAIN/`（默认账号：`admin` / 密码：`clklog`）
+   - **Flink 后台**：`http://YOUR_DOMAIN/flink/#/overview`（确认 `clklog-processing` 作业处于 `RUNNING` 状态）
+   - **统计接口文档**：`http://YOUR_DOMAIN/api/doc.html`
+   - **管理接口文档**：`http://YOUR_DOMAIN/manage/doc.html`
+   - **埋点接收测试**：`http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a`
 
-    ```
+4. 埋点接入参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
 
-### 启动
+---
 
-1. 执行安装命令
+## 5. 运行模式切换
 
-   在`clklog-docker-compose`目录下执行以下命令：
+两种模式共用同一份持久化数据目录 `clklog_dc_data/`，可按以下步骤无缝切换（在 `clklog-docker-compose` 目录内执行）：
 
-    ```
-    docker compose -f docker-compose-clklog-full.yml up -d
-    ```
+> ⚠️ 停止服务时**切勿添加 `-v` 参数**，也不要删除 `clklog_dc_data/` 目录，否则会丢失已有数据。
 
-2. 查看容器状态
+### 5.1 快速模式切换为标准模式
 
-    ```
-    docker compose -f docker-compose-clklog-full.yml ps -a
-    ```
+```bash
+docker compose -f docker-compose-clklog-simple.yml down
+docker compose -f docker-compose-clklog-full.yml up -d
+```
 
-    ![image](https://clklog.com/assets/imgs/full_container_status.png)  
+启动完成后按第 4.2 节确认容器状态及 Flink 作业处于 `RUNNING`。
 
-3. 验证镜像是否安装成功
+### 5.2 标准模式切换为快速模式
 
-   - 前端地址： <http://YOUR_DOMAIN/>
+```bash
+docker compose -f docker-compose-clklog-full.yml down
+docker compose -f docker-compose-clklog-simple.yml up -d
+```
 
-   - 统计接口说明地址： <http://YOUR_DOMAIN/api/doc.html>
+启动完成后按第 3.4 节确认容器状态与服务可用性。
 
-   - 埋点数据接收地址： <http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a>
+---
 
-   - flink后台地址： <http://YOUR_DOMAIN/flink/#/overview>，在flink后台查看job状态是否正常运行
+## 6. 常用运维与排查命令
 
-   ![image](https://clklog.com/assets/imgs/flink-status.png)  
+以下以快速模式为例（标准模式将 `-f docker-compose-clklog-simple.yml` 替换为 `-f docker-compose-clklog-full.yml`）：
 
-### 埋点代码接入
+- **查看指定服务实时日志**（如排查 `clklog-api` 或 `jobmanager`）：
 
-   埋点代码接入方式参考：[sdk-埋点集成参考](https://clklog.com/#/integration/reference)
+  ```bash
+  docker compose -f docker-compose-clklog-simple.yml logs -f --tail=100 clklog-api
+  ```
 
-## 模式切换
+- **重启单个服务**：
 
-### 快速模式切换标准模式
+  ```bash
+  docker compose -f docker-compose-clklog-simple.yml restart clklog-manage
+  ```
 
-- 1. 停止并删除容器:`docker compose -f docker-compose-clklog-simple.yml down`。
-- 2. 启动服务：`docker compose -f docker-compose-clklog-full.yml up -d`。
-- 3. 后续步骤参考标准模式安装步骤。
+- **停止全部服务（保留数据）**：
 
-### 标准模式切换快速模式
+  ```bash
+  docker compose -f docker-compose-clklog-simple.yml down
+  ```
 
-#### 方式1
-
-- 1. 将`docker-compose-clklog-full.yml`中设置`RECEIVER_ENABLE_SIMPLE_VERSION`为`true`。
-- 2. 注释`docker-compose-clklog-full.yml`文件中`kafka`,`zookeeper`,`flink(jobmanager,taskmanager)`的相关配置,并停止对应容器。
-- 3. 停止并删除`clklog-receiver`容器，再执行命令：`docker compose -f docker-compose-clklog-full.yml up -d`。
-
-#### 方式2
-
-- 1. 停止并删除容器:`docker compose -f docker-compose-clklog-full.yml down`。
-- 2. 启动服务： `docker compose -f docker-compose-clklog-simple.yml up -d`。
+- **首次启动后若 `clklog-manage` 或 `clklog-api` 报数据库/表不存在**：通常是 MySQL 或 ClickHouse 首次建表尚未完成导致，等待 30 秒或执行 `docker compose -f ... restart clklog-manage clklog-api` 即可。
