@@ -26,21 +26,17 @@ v1.5.0 新增公共模块 `clklog-core`（`com.zcunsoft:clklog-core:1.0.0`），
 | clklog-api | ❌ 否 | 本版本无代码变更，可独立编译 |
 | clklog-init | ❌ 否 | 本版本无代码变更，可独立编译 |
 
-**build 时的处理**：本仓库没有聚合 pom，各模块独立构建。依赖 `clklog-core` 的模块必须**先将其安装到本地 Maven 仓库**，否则编译报 `Could not find artifact com.zcunsoft:clklog-core:1.0.0`：
+**build 时的处理**：后端由 `clklog/pom.xml` 聚合。在该目录执行一次构建时，Maven reactor 会按依赖先编译 `clklog-core`，再编译依赖它的模块，不需要先单独 `mvn install`：
 
 ```bash
-# 1. 先编译安装公共模块（仅首次构建，或 clklog-core 有变更时需要）
-mvn -f clklog/clklog-core/pom.xml clean install
+# 在聚合 POM 所在目录一次打出全部后端模块（core / init / api / manage / receiver / processing）
+mvn -f clklog/pom.xml clean package
 
-# 2. 再编译各服务模块（receiver / processing / manage 依赖第 1 步的产物）
-mvn -f clklog/clklog-receiver/pom.xml clean package
-mvn -f clklog/clklog-processing/pom.xml clean package
-mvn -f clklog/clklog-api/pom.xml clean package        # api / init 不依赖 core，可独立编译
-mvn -f clklog/clklog-manage/pom.xml clean package
-mvn -f clklog/clklog-init/pom.xml clean package
+# 只构建某一个服务及其依赖（例如 manage，会自动带上 clklog-core）
+mvn -f clklog/pom.xml -pl clklog-manage -am clean package
 ```
 
-**运行时无需单独部署 `clklog-core.jar`**：它只是编译期依赖，processing 的 `jar-with-dependencies` 与 receiver / manage 的 Spring Boot 可执行 jar 已将其内嵌，各服务的部署方式与之前版本一致。CI 流程同样在构建各服务前先执行 `mvn -f clklog/clklog-core/pom.xml clean install -DskipTests`，与上述顺序一致。
+**运行时无需单独部署 `clklog-core.jar`**：它只是编译期依赖，processing 的 `jar-with-dependencies` 与 receiver / manage 的 Spring Boot 可执行 jar 已将其内嵌，各服务的部署方式与之前版本一致。CI 同样在 `clklog/pom.xml` 上构建，由 `-am` 带上 `clklog-core`。
 
 ## 2.数据库初始化
 
@@ -122,7 +118,7 @@ ClkLog初始化服务，用于clickhouse数据库初始化和定时脚本任务�
 
 ClkLog管理接口，提供clklog-ui前端项目管理、账号管理及数据清洗过滤相关接口。
 
-1. 编译应用程序（依赖公共模块 clklog-core，需先 `mvn install`，见第 1 节编译说明）
+1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明）
 2. 上传程序文件
 拷贝`clklog-manage.jar`包、源码里的`setting文件夹`和`application.yml`文件至`/usr/local/services/clklog-manage`目录：
 
@@ -357,7 +353,7 @@ ClkLog前端项目，**v1.5.0 起已重写为 Vue 3**（Vite 8 + TypeScript 6 + 
 
 ClkLog数据接收服务，用于接收客户端项目通过神策SDK埋点后采集的日志数据并存入kafka。
 
-1. 编译应用程序（依赖公共模块 clklog-core，需先 `mvn install`，见第 1 节编译说明）
+1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明）
 
 2. 上传程序文件
 
@@ -448,7 +444,7 @@ ClkLog数据接收服务，用于接收客户端项目通过神策SDK埋点后�
 
 ClkLog数据处理服务，依托flink，消费kafka数据并存入clickhouse。
 
-1. 编译应用程序（依赖公共模块 clklog-core，需先 `mvn install`，见第 1 节编译说明；打包产物为 `jar-with-dependencies`，放入 Flink 前需展平 multi-release jar，见该节第 4 步说明）
+1. 编译应用程序（在 `clklog/pom.xml` 一次构建，见第 1 节编译说明；打包产物为 `jar-with-dependencies`，放入 Flink 前需展平 multi-release jar，见该节第 4 步说明）
 
 2. 上传程序文件
 

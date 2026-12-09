@@ -138,28 +138,17 @@ jobs:
             ${{ runner.os }}-release-node-modules-${{ env.NODE_VERSION }}-${{ hashFiles(format('{0}/package.json', matrix.dir)) }}-
             ${{ runner.os }}-release-node-modules-${{ env.NODE_VERSION }}-
 
-      - name: Build clklog-core (公共模块先行 install，供各服务依赖)
-        if: matrix.lang == 'java'
-        working-directory: clklog/clklog-core
-        shell: bash
-        run: mvn -B -ntp clean install -DskipTests
-
-      - name: Build Java (clean verify)
+      - name: Build Java (clean verify · 聚合 POM，-am 自动先构建 clklog-core)
         id: build_java
         if: matrix.lang == 'java'
-        working-directory: ${{ matrix.dir }}
+        working-directory: clklog
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x mvnw mvnw.cmd 2>/dev/null || true
-          if [ -x ./mvnw ]; then
-            ./mvnw -B -ntp clean verify -DskipITs
-          else
-            mvn -B -ntp clean verify -DskipITs
-          fi
-          V=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -f pom.xml)
+          mvn -B -ntp -pl "${{ matrix.name }}" -am clean verify -DskipITs
+          V=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -f "${{ matrix.name }}/pom.xml")
           echo "ver=$V" >> $GITHUB_OUTPUT
-          echo "$V" > version.txt
+          echo "$V" > "${{ matrix.name }}/version.txt"
           echo "detected pom version = $V (service=${{matrix.name}})"
 
       - name: Build Node (npm ci → type-check + build dist)

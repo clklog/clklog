@@ -47,29 +47,21 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: 构建 clklog-core（公共模块先行 install）
+      - name: 构建后端 JAR（聚合 POM 一次构建，reactor 先编 clklog-core）
         if: ${{ github.event.inputs.skip_build != 'true' }}
+        working-directory: clklog
         run: |
-          cd clklog/clklog-core
-          mvn -B -ntp clean install -DskipTests -DskipITs
-
-      - name: 构建后端 JAR
-        if: ${{ github.event.inputs.skip_build != 'true' }}
-        run: |
-          for module in api manage receiver processing init; do
-            echo "Building clklog-${module}..."
-            cd "clklog/clklog-${module}"
-            rm -f mvnw mvnw.cmd 2>/dev/null || true
-            chmod -x mvnw 2>/dev/null || true
-            mvn -B -ntp clean package -DskipTests -DskipITs
-            ls -la target/*.jar | head -5
-            cd ../../
+          set -euo pipefail
+          mvn -B -ntp clean package -DskipTests -DskipITs
+          for module in api manage receiver processing init core; do
+            echo "---- clklog-${module} ----"
+            ls -la "clklog-${module}/target/"*.jar | head -5
           done
           # processing 的 fat jar 是 multi-release jar（连接实现只在 META-INF/versions/11），
           # Flink 子类加载器不解析 MR 目录，上传前先展平
-          processing_jar=$(ls -1 clklog/clklog-processing/target/*jar-with-dependencies.jar 2>/dev/null | head -1)
+          processing_jar=$(ls -1 clklog-processing/target/*jar-with-dependencies.jar 2>/dev/null | head -1)
           if [ -n "${processing_jar}" ]; then
-            python3 clklog/clklog-processing/scripts/flatten_mr_jar.py "${processing_jar}"
+            python3 clklog-processing/scripts/flatten_mr_jar.py "${processing_jar}"
           fi
 
       - name: 构建前端

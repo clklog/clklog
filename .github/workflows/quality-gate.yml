@@ -83,7 +83,8 @@ jobs:
                    clklog/clklog-processing/pom.xml clklog/clklog-init/pom.xml clklog/clklog-ui/package.json; do
             test -f "$f" || { echo "MISSING: $f — 公开 Monorepo 目录结构不匹配" >&2; exit 2; }
           done
-          echo "6 子项目双嵌套目录就位：clklog/clklog-manage / ... / clklog-ui（旧 build 脚本 0 修改）"
+          test -f clklog/pom.xml || { echo "MISSING: clklog/pom.xml — 聚合 POM 不存在" >&2; exit 2; }
+          echo "聚合 POM 与 6 子项目目录就位：clklog/pom.xml、clklog/clklog-manage / ... / clklog-ui"
 
       - name: Setup JDK ${{ matrix.jdk }} + Maven cache
         uses: actions/setup-java@v4
@@ -116,32 +117,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rc=0
-          # clklog-core 作为公共依赖先行 install（receiver/processing/manage 的单测依赖它）
-          echo "=========== [clklog-core] mvn clean install ==========="
-          if ( cd "clklog/clklog-core" && mvn -B -ntp \
-                 -Duser.timezone=Asia/Shanghai clean install -DskipTests ); then
-            echo "[clklog-core] OK"
-          else
-            echo "[clklog-core] FAILED"; exit 1
-          fi
-          for d in clklog-manage clklog-api clklog-receiver clklog-init clklog-processing; do
-            echo "=========== [${d}] mvn clean test ==========="
-            MVN_CMD="mvn -B -ntp"
-            if [ -x "./clklog/${d}/mvnw" ]; then MVN_CMD="./mvnw -B -ntp"; fi
-            # 注意 1：本仓根目录没有聚合 pom.xml，因此不能用 -pl/-am（会报
-            #   "Could not find the selected project in the reactor"），
-            #   必须与 ci.yml 一致，进入各模块目录单独构建。
-            # 注意 2：各模块 pom.xml 当前均未声明 jacoco-maven-plugin，
-            #   故不再调用 jacoco:prepare-agent（无插件前缀可解析会直接失败）。
-            if ( cd "clklog/${d}" && $MVN_CMD \
-                   -Duser.timezone=Asia/Shanghai clean test ); then
-              echo "[${d}] OK"
-            else
-              echo "[${d}] FAILED"; rc=1
-            fi
-          done
-          exit $rc
+          # 在聚合 POM 上一次 reactor 构建。-am 由依赖关系把 clklog-core 排在前面，无需先 install。
+          # -fae：某个模块测试失败后继续其余模块。各模块 pom 未声明 jacoco，不调用 jacoco:prepare-agent。
+          echo "=========== [clklog] mvn clean test ==========="
+          cd clklog
+          mvn -B -ntp -fae -Duser.timezone=Asia/Shanghai clean test
 
       - name: JaCoCo 聚合与精准覆盖率 A1-A4（当前仓库未配置，降级为提示）
         if: always()

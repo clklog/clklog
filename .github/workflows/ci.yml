@@ -7,12 +7,14 @@ on:
     # 纯文档（docs/、README）、compose 等提交不再触发全量 6 构建
     paths:
       - 'clklog/clklog-{api,init,manage,processing,receiver,ui,core}/**'
+      - 'clklog/pom.xml'
       - '.github/workflows/ci.yml'
       - '.gitignore'
   pull_request:
     branches: [main, aitest]
     paths:
       - 'clklog/clklog-{api,init,manage,processing,receiver,ui,core}/**'
+      - 'clklog/pom.xml'
       - '.github/workflows/ci.yml'
       - '.gitignore'
   workflow_dispatch:
@@ -117,26 +119,15 @@ jobs:
             ${{ runner.os }}-node-modules-${{ env.NODE_VERSION }}-${{ hashFiles(format('{0}/package.json', matrix.dir)) }}-
             ${{ runner.os }}-node-modules-${{ env.NODE_VERSION }}-
 
-      - name: Build clklog-core (公共模块先行 install，供各服务依赖)
-        if: matrix.lang == 'java'
-        working-directory: clklog/clklog-core
-        shell: bash
-        run: mvn -B -ntp clean install -DskipTests
-
-      - name: Build Java (clean verify · 子 pom 自带 jacoco LINE≥80% 硬卡生效)
+      - name: Build Java (clean verify · 聚合 POM，-am 自动先构建 clklog-core)
         id: build_java
         if: matrix.lang == 'java'
-        working-directory: ${{ matrix.dir }}
+        working-directory: clklog
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x mvnw mvnw.cmd 2>/dev/null || true
-          if [ -x ./mvnw ]; then
-            ./mvnw -B -ntp clean verify -DskipITs
-          else
-            mvn -B -ntp clean verify -DskipITs
-          fi
-          V=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -f pom.xml)
+          mvn -B -ntp -pl "${{ matrix.name }}" -am clean verify -DskipITs
+          V=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -f "${{ matrix.name }}/pom.xml")
           echo "pom_ver=$V" >> $GITHUB_OUTPUT
           echo "detected pom version = $V (service=${{matrix.name}})"
 

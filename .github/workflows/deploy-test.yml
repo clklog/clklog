@@ -383,85 +383,22 @@ jobs:
             ${{ runner.os }}-node22-ui-aitest-${{ hashFiles('clklog/clklog-ui/package.json') }}-
             ${{ runner.os }}-node22-ui-aitest-
 
-      - name: "Build Java · clklog-core（首项 · 公共模块先编译进本地 M2，避免其他项目报缺）"
+      - name: "Build Java · 聚合 POM 一次构建（reactor 先编 clklog-core）"
         if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-core
+        working-directory: clklog
         shell: bash
         run: |
           set -euo pipefail
-          mvn -B -ntp clean install -DskipTests -DskipITs
-
-      - name: "Build Java · init（基础配置先编译进本地 M2，避免其他 4 项目报缺）"
-        if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-init
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod -x mvnw 2>/dev/null || true
-          rm -f mvnw 2>/dev/null || true
-          mvn -B -ntp clean install -DskipTests -DskipITs
-
-      - name: "Build Java · manage"
-        if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-manage
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod -x mvnw 2>/dev/null || true
-          rm -f mvnw 2>/dev/null || true
-          mvn -B -ntp clean package -DskipTests -DskipITs
-          ls -la target/*.jar 2>/dev/null || true
-
-      - name: "Build Java · api"
-        if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-api
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod -x mvnw 2>/dev/null || true
-          rm -f mvnw 2>/dev/null || true
-          mvn -B -ntp clean package -DskipTests -DskipITs
-          ls -la target/*.jar 2>/dev/null || true
-
-      - name: "Build Java · receiver"
-        if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-receiver
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod -x mvnw 2>/dev/null || true
-          rm -f mvnw 2>/dev/null || true
-          mvn -B -ntp clean package -DskipTests -DskipITs
-          ls -la target/*.jar 2>/dev/null || true
-
-      - name: "Build Java · processing（jar-with-dependencies assembly 打包，耗时略长）"
-        if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}
-        working-directory: clklog/clklog-processing
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod -x mvnw 2>/dev/null || true
-          rm -f mvnw mvnw.cmd 2>/dev/null || true
-          rm -rf .mvn/wrapper/maven-wrapper.jar .mvn/wrapper/maven-wrapper.properties 2>/dev/null || true
           echo "--- which mvn: $(which mvn 2>&1) ---"
           mvn -version 2>&1 | head -3
-          echo "--- settings.xml (mirror section) ---"
-          grep -A 8 mirrors ~/.m2/settings.xml 2>/dev/null || echo "no settings.xml mirrors"
-          set +o pipefail
-          mvn -B -ntp -e clean package -DskipTests -DskipITs 2>&1 | tee /tmp/build_processing.log | tail -80
-          MVN_RC=${PIPESTATUS[0]}
-          set -o pipefail
-          echo "MVN_RC=${MVN_RC}"
-          echo "--- head 120 build_processing.log ---"
-          head -120 /tmp/build_processing.log 2>/dev/null || true
+          mvn -B -ntp clean package -DskipTests -DskipITs
           echo "--- target jars ---"
-          ls -la target/*.jar 2>/dev/null || true
+          ls -la clklog-*/target/*.jar 2>/dev/null || true
           echo "--- flatten MR jar（clickhouse-jdbc http 变体为 multi-release，Flink 子加载器不解析 versions/11）---"
-          jarfile_flat=$(ls -1 target/*jar-with-dependencies.jar 2>/dev/null | head -1)
+          jarfile_flat=$(ls -1 clklog-processing/target/*jar-with-dependencies.jar 2>/dev/null | head -1)
           if [ -n "${jarfile_flat}" ]; then
-            python3 scripts/flatten_mr_jar.py "${jarfile_flat}"
+            python3 clklog-processing/scripts/flatten_mr_jar.py "${jarfile_flat}"
           fi
-          exit "${MVN_RC}"
 
       - name: "Build Node UI · npm ci → type-check + build dist"
         if: ${{ env.SKIP_LOCAL_BUILD != 'true' }}

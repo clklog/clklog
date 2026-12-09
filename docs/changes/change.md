@@ -137,15 +137,11 @@ image: registry.cn-shanghai.aliyuncs.com/clklog/nginx:1.30.8
 
 # 源码部署
 
-v1.5.0 后端全部模块均有变更，且新增公共模块 `clklog-core`，需按以下顺序在 **JDK 17** 环境重新编译并部署：
+v1.5.0 后端全部模块均有变更，且新增公共模块 `clklog-core`。在 **JDK 17** 环境于聚合 POM 一次编译并部署（reactor 会先构建 `clklog-core`）：
 
 ```bash
-mvn -f clklog/clklog-core/pom.xml clean install        # 公共模块先安装
-mvn -f clklog/clklog-receiver/pom.xml clean package
-mvn -f clklog/clklog-processing/pom.xml clean package  # 产物为 jar-with-dependencies
-mvn -f clklog/clklog-api/pom.xml clean package
-mvn -f clklog/clklog-manage/pom.xml clean package
-mvn -f clklog/clklog-init/pom.xml clean package
+mvn -f clklog/pom.xml clean package
+# processing 产物为 jar-with-dependencies
 ```
 
 源码部署要点：
