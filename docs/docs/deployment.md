@@ -23,11 +23,11 @@
 | Node.js & npm | **Node `^22.18.0 \|\| >=24.12.0`**、**npm >= 10** | 全部 | 前端 `clklog-ui`（Vue 3 + Vite 8）编译打包 | <https://nodejs.org/> |
 | Python | **3.x** | 仅标准模式 | 提交 Flink 作业前展平 `clklog-processing` multi-release jar | <https://www.python.org/downloads/> |
 | Nginx | **1.30.8** | 全部 | 前端静态资源托管与反向代理网关 | <https://nginx.org/en/download.html> |
-| Redis | **7.0.0** | 全部 | 缓存项目配置与会话信息 | <https://redis.io/downloads/> |
+| Redis | **7.0** | 全部 | 缓存项目配置与会话信息 | <https://redis.io/downloads/> |
 | ClickHouse | **23.2.1** | 全部 | 埋点明细与统计数据存储 | <https://clickhouse.com/docs/en/install> |
-| MySQL | **8.0** | 全部 | 项目配置、用户权限等管理数据存储 | <https://dev.mysql.com/downloads/mysql/> |
-| Zookeeper | **3.7.2** | 仅标准模式 | Kafka 协调服务（建议修改 `admin.serverPort` 避免占用 8080 端口） | <https://zookeeper.apache.org/releases.html> |
-| Kafka | **2.12-3.3.1** | 仅标准模式 | 埋点日志消息队列 | <https://kafka.apache.org/downloads> |
+| MySQL | **8.4** | 全部 | 项目配置、用户权限等管理数据存储 | <https://dev.mysql.com/downloads/mysql/> |
+| Zookeeper | **3.9.2** | 仅标准模式 | Kafka 协调服务（建议修改 `admin.serverPort` 避免占用 8080 端口） | <https://zookeeper.apache.org/releases.html> |
+| Kafka | **3.6.2** | 仅标准模式 | 埋点日志消息队列 | <https://kafka.apache.org/downloads> |
 | Flink | **1.20.5**（Scala 2.12） | 仅标准模式 | 实时日志解析与入库作业运行环境 | <https://flink.apache.org/downloads/> |
 
 ### 1.2 版本兼容性与配置要点
@@ -113,7 +113,7 @@ mysql -u root -p123456 -e "USE clklog; SHOW TABLES;"
 ### 3.2 创建 Kafka Topic（仅标准模式需要）
 
 ```bash
-/usr/local/services/kafka_2.12-3.3.1/bin/kafka-topics.sh \
+/usr/local/services/kafka_2.13-3.6.2/bin/kafka-topics.sh \
   --create --if-not-exists \
   --bootstrap-server 127.0.0.1:9092 \
   --replication-factor 1 \
