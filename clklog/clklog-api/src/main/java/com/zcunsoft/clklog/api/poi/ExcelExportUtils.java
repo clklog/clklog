@@ -137,7 +137,37 @@ public class ExcelExportUtils  {
 //        cols.add(0,"searchword");
         createDetailSheet(workbook, detailList, cols, "搜索词分析","搜索词流量指标分析", headStyle, bodyStyle, floatStyle, request, response);
     }
-    
+
+    /**
+     * 通用明细导出：表头 + 字符串行，不依赖具体业务 Bean（供机器人分析等新导出使用）.
+     *
+     * @param headers  表头文案，顺序即列顺序
+     * @param rows     数据行，每行单元格数须与 headers 一致
+     * @param fileName 文件名（不含扩展名，同时作为 sheet 名）
+     */
+    public static void exportGenericDetail(List<String> headers, List<List<String>> rows, String fileName, HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SXSSFWorkbook workbook = new SXSSFWorkbook();
+        CellStyle headStyle = getHeadCellStyle(workbook);
+        CellStyle bodyStyle = getBodyCellStyle(workbook);
+        Sheet sheet = workbook.createSheet(fileName);
+        Row head = sheet.createRow(DETAIL_ROW_INDEX);
+        int col = DETAIL_COL_INDEX;
+        for (int i = 0; i < headers.size(); ++i) {
+            sheet.setColumnWidth(col, 24 * 256);
+            addCellWithStyle(head, col++, headStyle).setCellValue(headers.get(i));
+        }
+        int index = 1;
+        for (List<String> cells : rows) {
+            Row row = sheet.createRow(DETAIL_ROW_INDEX + index);
+            col = DETAIL_COL_INDEX;
+            for (String value : cells) {
+                addCellWithStyle(row, col++, bodyStyle).setCellValue(value == null ? "" : value);
+            }
+            index++;
+        }
+        downLoadExcel(fileName, workbook, request, response);
+    }
+
     public static void exportAreaDetail(List<FlowDetail> detailList,FlowDetail total,List<String> cols,HttpServletRequest request,HttpServletResponse response) throws IOException {
         SXSSFWorkbook workbook = new SXSSFWorkbook();
         CellStyle headStyle = getHeadCellStyle(workbook);

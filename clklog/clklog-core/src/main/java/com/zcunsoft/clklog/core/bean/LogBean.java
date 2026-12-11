@@ -1,11 +1,17 @@
 package com.zcunsoft.clklog.core.bean;
 
+import com.zcunsoft.clklog.traffic.TrafficDecision;
 import lombok.Data;
 
 import java.sql.Timestamp;
 
 @Data
 public class LogBean {
+    TrafficDecision trafficDecision;
+    String deviceClass = "";
+    String agentClass = "";
+    String agentName = "";
+    String uaOsName = "";
     String kafkaDataTime = "";
     String projectName = "clklogapp";
     String projectToken = "";

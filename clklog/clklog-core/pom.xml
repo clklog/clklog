@@ -18,6 +18,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.zcunsoft</groupId>
+            <artifactId>clklog-traffic-rules</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>

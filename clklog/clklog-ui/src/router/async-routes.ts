@@ -94,6 +94,19 @@ const asyncRoutes: StaticRoute[] = [
     ],
   },
   {
+    path: '/botAnalysis',
+    component: Layout,
+    redirect: '/botAnalysis/index',
+    children: [
+      {
+        path: 'index',
+        component: () => import('@/views/visitor-analysis/bot-analysis.vue'),
+        name: 'botAnalysis',
+        meta: { title: '机器人分析', icon: 'trend', affix: true },
+      },
+    ],
+  },
+  {
     path: '/crashAnalysis',
     component: Layout,
     redirect: '/crashAnalysis/crash',

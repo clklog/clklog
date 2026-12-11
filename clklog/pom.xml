@@ -19,7 +19,8 @@
     <name>clklog</name>
 
     <modules>
-        <!-- core 无上游模块依赖，reactor 会排在 manage / receiver / processing 之前 -->
+        <!-- traffic-rules 无上游依赖，core 的 LogBean 会引用分流结果 -->
+        <module>clklog-traffic-rules</module>
         <module>clklog-core</module>
         <module>clklog-init</module>
         <module>clklog-api</module>
@@ -32,6 +33,7 @@
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <clklog.core.version>1.0.0</clklog.core.version>
+        <clklog.traffic-rules.version>1.3.1</clklog.traffic-rules.version>
         <!-- 覆盖 Boot 2.6.4 默认的 1.18.22：1.18.22 在 JDK 17 下延迟符号解析失效（编译报找不到符号） -->
         <lombok.version>1.18.30</lombok.version>
 
@@ -42,7 +44,8 @@
         <!-- 与 Spring Boot 2.6.4 一致；processing 不再单独使用 SLF4J 2 / Log4j 2.20 -->
         <slf4j.version>1.7.36</slf4j.version>
         <log4j2.version>2.17.1</log4j2.version>
-        <yauaa.version>7.26.1</yauaa.version>
+        <!-- 机器人识别依赖 Yauaa 的 AgentClass / DeviceClass，与 dev1103 的规则口径对齐 -->
+        <yauaa.version>8.3.0</yauaa.version>
         <clickhouse.version>0.4.6</clickhouse.version>
         <springdoc.version>1.6.15</springdoc.version>
         <knife4j.version>3.0.3</knife4j.version>
@@ -70,6 +73,11 @@
                 <groupId>com.zcunsoft</groupId>
                 <artifactId>clklog-core</artifactId>
                 <version>${clklog.core.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zcunsoft</groupId>
+                <artifactId>clklog-traffic-rules</artifactId>
+                <version>${clklog.traffic-rules.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>

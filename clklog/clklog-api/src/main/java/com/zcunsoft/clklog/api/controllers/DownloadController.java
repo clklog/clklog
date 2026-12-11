@@ -1,5 +1,8 @@
 package com.zcunsoft.clklog.api.controllers;
 
+import com.zcunsoft.clklog.api.models.bot.GetAiCrawlerPageRequest;
+import com.zcunsoft.clklog.api.models.bot.GetBotEnginePageRequest;
+import com.zcunsoft.clklog.api.models.bot.GetBotIpDetailRequest;
 import com.zcunsoft.clklog.api.models.channel.GetChannelDetailResponse;
 import com.zcunsoft.clklog.api.models.device.GetDeviceDetailResponse;
 import com.zcunsoft.clklog.api.models.searchword.GetSearchWordDetailResponse;
@@ -10,6 +13,7 @@ import com.zcunsoft.clklog.api.models.uservisit.BaseUserVisit;
 import com.zcunsoft.clklog.api.models.visitor.GetVisitorDetailResponse;
 import com.zcunsoft.clklog.api.poi.DownloadRequest;
 import com.zcunsoft.clklog.api.poi.ExcelExportUtils;
+import com.zcunsoft.clklog.api.services.IBotReportService;
 import com.zcunsoft.clklog.api.services.IExportReportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +39,61 @@ public class DownloadController {
 
     @Resource
     IExportReportService exportReportService;
-    
+
+    @Resource
+    IBotReportService botReportService;
+
+    @Operation(summary = "下载搜索引擎抓取页面")
+    @RequestMapping(path = "/exportEnginePageDetail", method = RequestMethod.POST)
+    public void exportEnginePageDetail(@RequestBody GetBotEnginePageRequest pageRequest, HttpServletRequest request, HttpServletResponse response) {
+        try {
+            List<List<String>> rows = botReportService.getBotEnginePageExportRows(pageRequest);
+            List<String> headers = Arrays.asList("序号", "页面标题", "页面地址", "搜索引擎", "总抓取次数", "最后抓取时间");
+            ExcelExportUtils.exportGenericDetail(headers, rows, "搜索引擎抓取页面", request, response);
+        } catch (Exception e) {
+            logger.error("导出搜索引擎抓取页面失败", e);
+            writeJsonError(response, e.getMessage());
+        }
+    }
+
+    @Operation(summary = "下载AI爬虫抓取页面")
+    @RequestMapping(path = "/exportAiPageDetail", method = RequestMethod.POST)
+    public void exportAiPageDetail(@RequestBody GetAiCrawlerPageRequest pageRequest, HttpServletRequest request, HttpServletResponse response) {
+        try {
+            List<List<String>> rows = botReportService.getAiCrawlerPageExportRows(pageRequest);
+            List<String> headers = Arrays.asList("序号", "页面标题", "页面地址", "AI爬虫", "总抓取次数", "最后抓取时间");
+            ExcelExportUtils.exportGenericDetail(headers, rows, "AI爬虫抓取页面", request, response);
+        } catch (Exception e) {
+            logger.error("导出AI爬虫抓取页面失败", e);
+            writeJsonError(response, e.getMessage());
+        }
+    }
+
+    @Operation(summary = "下载机器人IP明细")
+    @RequestMapping(path = "/exportBotIpDetail", method = RequestMethod.POST)
+    public void exportBotIpDetail(@RequestBody GetBotIpDetailRequest pageRequest, HttpServletRequest request, HttpServletResponse response) {
+        try {
+            List<List<String>> rows = botReportService.getBotIpDetailExportRows(pageRequest);
+            List<String> headers = Arrays.asList("序号", "IP", "地域", "分类", "UA归属", "命中原因", "浏览量", "访问次数", "平均访问页数", "平均访问时长", "最后访问时间");
+            ExcelExportUtils.exportGenericDetail(headers, rows, "机器人IP明细", request, response);
+        } catch (Exception e) {
+            logger.error("导出机器人IP明细失败", e);
+            writeJsonError(response, e.getMessage());
+        }
+    }
+
+    /** 导出被拦截或失败时以 JSON 返回错误信息，前端按响应类型区分文件与错误. */
+    private void writeJsonError(HttpServletResponse response, String msg) {
+        try {
+            response.setCharacterEncoding("UTF-8");
+            response.setContentType("application/json;charset=UTF-8");
+            String safeMsg = msg == null ? "导出失败" : msg.replace("\"", "'");
+            response.getWriter().write("{\"code\":1,\"msg\":\"" + safeMsg + "\"}");
+        } catch (Exception ex) {
+            logger.error("写导出错误响应失败", ex);
+        }
+    }
+
     @Operation(summary = "下载流量趋势分析")
     @RequestMapping(path = "/exportFlowTrendDetail", method = RequestMethod.POST)
     public void exportFlowTrendDetail(@RequestBody DownloadRequest downloadRequest, HttpServletRequest request,HttpServletResponse respones) {

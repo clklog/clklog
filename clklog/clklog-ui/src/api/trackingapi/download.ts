@@ -67,3 +67,15 @@ export function groupUserHistoryData(params: Record<string, unknown>) {
 export function exportJobDownload(params: Record<string, unknown>) {
   return request({ url: '/exportJob/download', method: 'post', data: params, responseType: 'blob' })
 }
+
+export function exportEnginePageDetailApi(params: Record<string, unknown>) {
+  return request({ url: '/download/exportEnginePageDetail', method: 'post', data: params, responseType: 'blob' })
+}
+
+export function exportAiPageDetailApi(params: Record<string, unknown>) {
+  return request({ url: '/download/exportAiPageDetail', method: 'post', data: params, responseType: 'blob' })
+}
+
+export function exportBotIpDetailApi(params: Record<string, unknown>) {
+  return request({ url: '/download/exportBotIpDetail', method: 'post', data: params, responseType: 'blob' })
+}

@@ -12,6 +12,10 @@ import com.zcunsoft.clklog.core.bean.LogBean;
 import com.zcunsoft.clklog.core.bean.ProjectSetting;
 import com.zcunsoft.clklog.core.bean.Region;
 import com.zcunsoft.clklog.core.util.*;
+import com.zcunsoft.clklog.traffic.TrafficDecision;
+import com.zcunsoft.clklog.traffic.TrafficTableValidator;
+import com.zcunsoft.clklog.traffic.UaRuleCache;
+import com.zcunsoft.clklog.traffic.UaTrafficClassifier;
 import com.zcunsoft.model.RawMessage;
 import com.zcunsoft.model.enums.ErrorType;
 import com.zcunsoft.util.*;
@@ -26,6 +30,7 @@ import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.PostConstruct;
 import javax.servlet.ServletInputStream;
 import javax.servlet.http.HttpServletRequest;
 import java.io.*;
@@ -69,6 +74,12 @@ public class ReceiveServiceImpl implements IReceiveService {
 
     private final ReceiverSetting receiverSetting;
 
+    private final SearchEngineIpLibraryService searchEngineIpLibrary;
+
+    private final UaRuleCache uaRuleCache = new UaRuleCache();
+
+    private final UaTrafficClassifier trafficClassifier = new UaTrafficClassifier();
+
     private final KafkaSetting kafkaSetting;
 
     private static final Pattern BASE64_PATTERN = Pattern.compile(".*\\+.*|.*\\/.*|.*=.*");
@@ -80,13 +91,14 @@ public class ReceiveServiceImpl implements IReceiveService {
      */
     private final RedisConstsConfig redisConstsConfig;
 
-    public ReceiveServiceImpl(ConstsDataHolder constsDataHolder, ObjectMapperUtil objectMapper, StringRedisTemplate queueRedisTemplate, AbstractUserAgentAnalyzer userAgentAnalyzer, JdbcTemplate clickHouseJdbcTemplate, ReceiverSetting receiverSetting, KafkaSetting kafkaSetting, RedisConstsConfig redisConstsConfig) {
+    public ReceiveServiceImpl(ConstsDataHolder constsDataHolder, ObjectMapperUtil objectMapper, StringRedisTemplate queueRedisTemplate, AbstractUserAgentAnalyzer userAgentAnalyzer, JdbcTemplate clickHouseJdbcTemplate, ReceiverSetting receiverSetting, KafkaSetting kafkaSetting, RedisConstsConfig redisConstsConfig, SearchEngineIpLibraryService searchEngineIpLibrary) {
         this.objectMapper = objectMapper;
         this.queueRedisTemplate = queueRedisTemplate;
         this.userAgentAnalyzer = userAgentAnalyzer;
         this.constsDataHolder = constsDataHolder;
         this.clickHouseJdbcTemplate = clickHouseJdbcTemplate;
         this.receiverSetting = receiverSetting;
+        this.searchEngineIpLibrary = searchEngineIpLibrary;
         this.kafkaSetting = kafkaSetting;
         this.redisConstsConfig = redisConstsConfig;
         String binIpV4file = getResourcePath() + File.separator + "iplib" + File.separator + "IP2LOCATION-LITE-DB3.BIN";
@@ -457,11 +469,39 @@ public class ReceiveServiceImpl implements IReceiveService {
             }
         }
         if (!allList.isEmpty()) {
-            doSaveToClickHouse(allList);
+            List<LogBean> normal = new ArrayList<>();
+            List<LogBean> bots = new ArrayList<>();
+            for (LogBean event : allList) {
+                ProjectSetting setting = constsDataHolder.getHtProjectSetting().get(event.getProjectName());
+                if (setting == null) {
+                    setting = constsDataHolder.getHtProjectSetting().get("clklog-global");
+                }
+                String excludedUa = setting == null ? "" : setting.getExcludedUa();
+                event.setTrafficDecision(trafficClassifier.classify(event.getUserAgent(), event.getClientIp(),
+                        event.getDeviceClass(), event.getAgentClass(), event.getAgentName(),
+                        uaRuleCache.get(event.getProjectName(), excludedUa), searchEngineIpLibrary.snapshot()));
+                (event.getTrafficDecision().isBot() ? bots : normal).add(event);
+            }
+            if (!normal.isEmpty()) {
+                doSaveToClickHouse(normal, false);
+            }
+            if (!bots.isEmpty()) {
+                doSaveToClickHouse(bots, true);
+            }
         }
     }
 
-    private void doSaveToClickHouse(List<LogBean> logBeanList) {
+    @PostConstruct
+    public void validateBotTable() {
+        if (receiverSetting.isEnableSimpleVersion()) {
+            clickHouseJdbcTemplate.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+                TrafficTableValidator.validate(connection);
+                return null;
+            });
+        }
+    }
+
+    private void doSaveToClickHouse(List<LogBean> logBeanList, boolean bot) {
 
         String sql = "insert into log_analysis (distinct_id,typeContext,event,time,track_id,flush_time,identity_cookie_id,lib,lib_method,lib_version," +
                 "timezone_offset,screen_height,screen_width,viewport_height,viewport_width,referrer,url,url_path,title,latest_referrer," +
@@ -487,6 +527,11 @@ public class ReceiveServiceImpl implements IReceiveService {
                 "?,?,?,?,?,?,?,?,?," +
                 "?,?,?,?,?,?)";
 
+        if (bot) {
+            sql = sql.replace("insert into log_analysis (", "insert into log_analysis_bot (")
+                    .replace("app_crashed_reason)", "app_crashed_reason,is_bot,bot_score,bot_reason,device_class,search_engine_verify_status,ai_verify_status,agent_class,bot_category,bot_subcategory)")
+                    .replace("?,?,?,?,?,?)", "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        }
         clickHouseJdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
             @Override
             public void setValues(PreparedStatement pst, int i) throws SQLException {
@@ -592,6 +637,18 @@ public class ReceiveServiceImpl implements IReceiveService {
                 pst.setString(99, value.getRawUrl());
                 pst.setString(100, value.getCreateTime());
                 pst.setString(101, value.getAppCrashedReason());
+                if (bot) {
+                    TrafficDecision decision = value.getTrafficDecision();
+                    pst.setInt(102, 1);
+                    pst.setInt(103, decision.getBotScore());
+                    pst.setArray(104, pst.getConnection().createArrayOf("String", decision.getReasons().toArray(new String[0])));
+                    pst.setString(105, decision.getDeviceClass());
+                    pst.setString(106, decision.getVerificationStatus());
+                    pst.setString(107, decision.getAiVerificationStatus());
+                    pst.setString(108, value.getAgentClass() == null ? "" : value.getAgentClass());
+                    pst.setString(109, decision.getBotCategory());
+                    pst.setString(110, decision.getBotSubcategory());
+                }
             }
 
             @Override

@@ -31,7 +31,7 @@ public class LogReceiveProcessBoss {
 
     List<Thread> threadList = null;
 
-    boolean running = false;
+    volatile boolean running = false;
 
     @PostConstruct
     public void start() {
@@ -120,11 +120,23 @@ public class LogReceiveProcessBoss {
     @PreDestroy
     public void stop() {
         running = false;
+        int queued = constsDataHolder.getLogQueue().size();
+        if (queued > 0) {
+            logger.warn("Stopping with {} messages still in the in-memory queue", queued);
+        }
+        long deadline = System.currentTimeMillis() + 30000;
         for (Thread thread : threadList) {
-            thread.interrupt();
             try {
-                thread.join();
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining > 0 && thread.getState() != Thread.State.WAITING) {
+                    thread.join(remaining);
+                }
+                if (thread.isAlive()) {
+                    thread.interrupt();
+                    thread.join(1000);
+                }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 logger.error("thread join interrupted", e);
             }
 
