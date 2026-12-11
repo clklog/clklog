@@ -1,4 +1,4 @@
-package com.zcunsoft.clklog.traffic;
+package com.zcunsoft.clklog.core.traffic;
 
 import java.io.Serializable;
 import java.util.ArrayList;

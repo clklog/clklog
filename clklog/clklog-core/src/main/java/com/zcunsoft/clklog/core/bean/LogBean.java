@@ -1,6 +1,6 @@
 package com.zcunsoft.clklog.core.bean;
 
-import com.zcunsoft.clklog.traffic.TrafficDecision;
+import com.zcunsoft.clklog.core.traffic.TrafficDecision;
 import lombok.Data;
 
 import java.sql.Timestamp;

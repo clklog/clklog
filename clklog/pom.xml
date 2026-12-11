@@ -19,8 +19,7 @@
     <name>clklog</name>
 
     <modules>
-        <!-- traffic-rules 无上游依赖，core 的 LogBean 会引用分流结果 -->
-        <module>clklog-traffic-rules</module>
+        <!-- core 含日志模型和 UA 流量识别，供 manage / receiver / processing / api 共用 -->
         <module>clklog-core</module>
         <module>clklog-init</module>
         <module>clklog-api</module>
@@ -33,7 +32,6 @@
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <clklog.core.version>1.0.0</clklog.core.version>
-        <clklog.traffic-rules.version>1.3.1</clklog.traffic-rules.version>
         <!-- 覆盖 Boot 2.6.4 默认的 1.18.22：1.18.22 在 JDK 17 下延迟符号解析失效（编译报找不到符号） -->
         <lombok.version>1.18.30</lombok.version>
 
@@ -73,11 +71,6 @@
                 <groupId>com.zcunsoft</groupId>
                 <artifactId>clklog-core</artifactId>
                 <version>${clklog.core.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.zcunsoft</groupId>
-                <artifactId>clklog-traffic-rules</artifactId>
-                <version>${clklog.traffic-rules.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>

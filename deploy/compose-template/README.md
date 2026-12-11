@@ -8,7 +8,7 @@
 
 本版本默认将正常事件写入 `log_analysis`，机器人事件写入 `log_analysis_bot`。
 现有 `excludedUa` 命中后写机器人表，不再丢弃，也不进入常规统计。
-构建 receiver 或 processing 前先执行 `mvn -f clklog/clklog-traffic-rules/pom.xml clean install`。
+流量识别代码在 `clklog-core` 中，随聚合工程一起构建。
 
 搜索引擎 IP 库为 Redis Hash `ClkLog:Traffic:SearchEngineIpLibrary`，field 为
 `engine|cidr`，value 为 JSON，包含 `engine`、`cidr`、`source`、`verified_at`、

@@ -1,4 +1,4 @@
-package com.zcunsoft.clklog.traffic;
+package com.zcunsoft.clklog.core.traffic;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;

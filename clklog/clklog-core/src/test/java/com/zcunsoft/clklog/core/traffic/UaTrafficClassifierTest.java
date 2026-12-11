@@ -1,4 +1,4 @@
-package com.zcunsoft.clklog.traffic;
+package com.zcunsoft.clklog.core.traffic;
 
 import org.junit.jupiter.api.Test;
 

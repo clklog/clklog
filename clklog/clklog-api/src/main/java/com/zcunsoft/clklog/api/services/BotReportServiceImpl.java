@@ -1,6 +1,6 @@
 package com.zcunsoft.clklog.api.services;
 
-import com.zcunsoft.clklog.traffic.UaTrafficClassifier;
+import com.zcunsoft.clklog.core.traffic.UaTrafficClassifier;
 import com.zcunsoft.clklog.api.cfg.ClklogApiSetting;
 import com.zcunsoft.clklog.api.entity.clickhouse.FlowSummarybydate;
 import com.zcunsoft.clklog.api.models.ResponseBase;

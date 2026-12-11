@@ -2,9 +2,9 @@ package com.zcunsoft.services;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.zcunsoft.clklog.traffic.SearchEngineIpEntry;
-import com.zcunsoft.clklog.traffic.SearchEngineIpRecordParser;
-import com.zcunsoft.clklog.traffic.SearchEngineIpSnapshot;
+import com.zcunsoft.clklog.core.traffic.SearchEngineIpEntry;
+import com.zcunsoft.clklog.core.traffic.SearchEngineIpRecordParser;
+import com.zcunsoft.clklog.core.traffic.SearchEngineIpSnapshot;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Value;

@@ -14,10 +14,6 @@
 	<dependencies>
 		<dependency>
 			<groupId>com.zcunsoft</groupId>
-			<artifactId>clklog-traffic-rules</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.zcunsoft</groupId>
 			<artifactId>clklog-core</artifactId>
 		</dependency>
 		<dependency>
