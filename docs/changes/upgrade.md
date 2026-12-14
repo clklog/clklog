@@ -1,39 +1,43 @@
-# ClkLog v1.4.1 → v1.5.0 升级操作手册
+# ClkLog v1.5.0 → v1.6.0 升级操作手册
 
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.5.0    |
-| **版本发布时间** | 2026-12-10 |
-| **升级前版本号** | v1.4.1    |
+| **代码版本号**   | v1.6.0    |
+| **版本发布时间** | 2026-12-14 |
+| **升级前版本号** | v1.5.0    |
 
-本文是升级操作步骤。v1.5.0 具体改了哪些内容，请参阅[版本变更说明](change.md)。
+本文是升级操作步骤。v1.6.0 具体改了哪些内容，请参阅[版本变更说明](change.md)。
 
 ## 升级前必读
 
-> ⚠️ 1. **必须更新 `.env` 中的版本号** 为 `CLKLOG_VER=v1.5.0`（若从更早版本升级且缺少该行，需手动补全）。
+> ⚠️ 1. **必须更新 `.env` 中的版本号** 为 `CLKLOG_VER=v1.6.0`。
 >
 >    漏掉或置空会导致镜像 tag 为空（如 `.../clklog/ui:`），启动报 `invalid reference format`。
 >
-> ⚠️ 2. **标准模式必须使用 v1.5.0 的编排文件**。
+> ⚠️ 2. **先让 `clklog-init` 建好机器人表，再启动接收端和 Flink 作业。**
 >
->    `docker-compose-clklog-full.yml` 中 `jobmanager` / `taskmanager` 新增了 JDK 17 模块开放与类加载器配置。只改镜像 tag、不换编排文件，会导致 Flink 作业反复重启（详见文末常见问题）。
+>    v1.6.0 启动时会检查 `log_analysis_bot`。表还不存在时，快速模式的 `clklog-receiver` 起不来；标准模式的 Flink 作业会在连接 ClickHouse 后退出。`jobmanager` 没有配置自动重启，需要等建表成功后再启动。
 >
 > ⚠️ 3. **不要用新包里的 `.env` 和 `clklog_dc_config/` 覆盖现有文件**，否则数据库密码、密钥等自定义配置会被重置。
 >
-> ⚠️ 4. **标准模式升级后，Flink 作业会尝试从 v1.4.1 的 checkpoint 恢复**，存在兼容性风险，请务必阅读第 5.1 节。
+>    v1.6.0 的编排文件和 `clklog_dc_config/` 与 v1.5.0 相同，**不必为了这次升级替换它们**。
+>
+> ⚠️ 4. **历史数据不会迁移。** 升级前已经写入 `log_analysis` 的流量仍留在原报表中。只有升级之后的新事件才会拆到机器人表。跨过升级时点查看报表时，常规统计和「机器人分析」的口径并不覆盖同一批历史数据。
+>
+> ⚠️ 5. **标准模式升级后，Flink 作业会尝试从 v1.5.0 的 checkpoint 恢复。** `LogBean` 增加了流量判定字段，恢复失败时请按第 5.1 节处理。
 
-MySQL 与 ClickHouse 数据库结构均无变更，升级无需执行任何建表或改表语句。
+MySQL 结构无变更，不要重跑 `mysql_clklog.sql`。ClickHouse 的新表由新版本 `clklog-init` 在启动时执行 `scripts/init.sql` 创建，语句带 `IF NOT EXISTS`，不会删除已有数据。
 
 ## 升级流程总览
 
 | 步骤 | 操作 | 快速模式 | 标准模式 |
 | --- | --- | :---: | :---: |
-| 1 | 备份编排文件与配置 | ✓ | ✓ |
+| 1 | 备份编排目录 | ✓ | ✓ |
 | 2 | 停止服务（标准模式先排空 Kafka 积压） | ✓ | ✓ |
-| 3 | 替换编排文件 | ✓ | ✓ |
-| 4 | 更新 `.env` 版本号 | ✓ | ✓ |
-| 5 | 拉取镜像并启动 | ✓ | ✓ |
+| 3 | 更新 `.env` 版本号 | ✓ | ✓ |
+| 4 | 只启动基础服务和 `clklog-init`，确认新表 | ✓ | ✓ |
+| 5 | 启动其余服务 | ✓ | ✓ |
 | 5.1 | 检查 Flink 作业状态恢复 | — | ✓ |
 | 6 | 验证 | ✓ | ✓ |
 
@@ -52,13 +56,13 @@ MySQL 与 ClickHouse 数据库结构均无变更，升级无需执行任何建�
 
 ```bash
 cd ..
-tar -czf clklog-compose-1.4.1.bak.tar.gz --exclude='clklog_dc_data' clklog-docker-compose
+tar -czf clklog-compose-1.5.0.bak.tar.gz --exclude='clklog_dc_data' clklog-docker-compose
 cd clklog-docker-compose
 ```
 
 ### 2. 停止服务
 
-**标准模式**建议先停止数据接收，等 Flink 消费完 Kafka 中的积压数据后再整体停止，以降低第 5.1 节中状态恢复失败的风险（停止接收期间新上报的数据不会被接收，请选择业务低峰期操作）：
+**标准模式**建议先停止数据接收，等 Flink 消费完 Kafka 中的积压数据后再整体停止。这样窗口里基本没有未写出的旧事件，可以降低第 5.1 节中状态恢复失败的风险（停止接收期间新上报的数据不会被接收，请选择业务低峰期操作）：
 
 ```bash
 docker compose -f docker-compose-clklog-full.yml stop clklog-receiver
@@ -75,36 +79,66 @@ docker compose -f docker-compose-clklog-simple.yml down
 
 > ⚠️ 不要加 `-v` 参数（会删除数据卷）。`clklog_dc_data` 目录全程不可删除。
 
-### 3. 替换编排文件（保留现有 `.env` 与 `clklog_dc_config/`）
+### 3. 更新版本号（关键）
 
-将 v1.5.0 部署包下载到服务器后（下面以 `/path/to/clklog-docker-compose-v1.5.0.tar.gz` 表示其路径），执行：
-
-```bash
-rm -rf /tmp/clklog-docker-compose
-tar -zxvf /path/to/clklog-docker-compose-v1.5.0.tar.gz -C /tmp
-PKG=/tmp/clklog-docker-compose
-
-cp -f $PKG/docker-compose-clklog-*.yml .
-cp -f $PKG/clklog_init.sh .
-```
-
-> ⚠️ **不要复制新包里的 `.env` 和 `clklog_dc_config/`。**
->
-> 两个版本的 `clklog_dc_config/` 内容完全一致，无需替换。如果复制，会覆盖您自定义过的配置，例如 ClickHouse 密码（`clickhouse/users.d/default-password.xml`）、Flink 作业配置（`processing/config.properties`）和前端接口地址（`ui/config.js`）。
->
-> 💡 标准模式必须执行本步骤替换 `docker-compose-clklog-full.yml`，以生效 Flink 1.20.5 + JDK 17 所需的 `FLINK_PROPERTIES` 配置。
-
-### 4. 更新版本号（关键）
+编排文件和 `clklog_dc_config/` 与 v1.5.0 相同，这一步只改版本号：
 
 ```bash
-grep -q '^CLKLOG_VER=' .env && sed -i 's/^CLKLOG_VER=.*/CLKLOG_VER=v1.5.0/' .env || sed -i '/^PROJECT_NAME=/a CLKLOG_VER=v1.5.0' .env
-grep '^CLKLOG_VER=' .env          # 必须输出 CLKLOG_VER=v1.5.0
+grep -q '^CLKLOG_VER=' .env && sed -i 's/^CLKLOG_VER=.*/CLKLOG_VER=v1.6.0/' .env || sed -i '/^PROJECT_NAME=/a CLKLOG_VER=v1.6.0' .env
+grep '^CLKLOG_VER=' .env          # 必须输出 CLKLOG_VER=v1.6.0
 ```
 
-### 5. 拉取镜像并启动
+> ⚠️ **不要复制新包里的 `.env` 和 `clklog_dc_config/`。** 直接覆盖会重置 ClickHouse 密码、`TOKEN_SECRET`、`PROCESSING_JOB_ID` 和前端 `config.js`。
+
+### 4. 先建表，再启动业务
+
+拉取镜像后，先只启动数据库、缓存和初始化服务：
 
 ```bash
 docker compose -f docker-compose-clklog-simple.yml pull
+docker compose -f docker-compose-clklog-simple.yml up -d clickhouse redis mysql clklog-init
+```
+
+等待约 20 秒（`clklog-init` 启动后会先休眠 10 秒，再执行 `init.sql`），然后确认机器人表已经存在。下面这条命令应输出 `1`：
+
+```bash
+docker compose -f docker-compose-clklog-simple.yml exec clickhouse \
+  clickhouse-client -u "$CK_USER_NAME" --password "$CK_USER_PWD" \
+  -q "EXISTS TABLE ${CLKLOG_LOG_DB}.log_analysis_bot"
+```
+
+再确认 8 张汇总表：
+
+```bash
+docker compose -f docker-compose-clklog-simple.yml exec clickhouse \
+  clickhouse-client -u "$CK_USER_NAME" --password "$CK_USER_PWD" \
+  -q "SHOW TABLES FROM ${CLKLOG_LOG_DB} LIKE 'bot%'"
+```
+
+应能看到：
+
+```text
+bot_ai_page_detail_bydate
+bot_ai_page_summary_bydate
+bot_area_bydate
+bot_category_summary_bydate
+bot_engine_page_detail_bydate
+bot_engine_page_summary_bydate
+bot_ip_detail_bydate
+bot_overview_bydate
+```
+
+如果 `EXISTS` 不是 `1`，查看初始化日志：
+
+```bash
+docker compose -f docker-compose-clklog-simple.yml logs --tail=200 clklog-init
+```
+
+看到 `initDb error` 时，先解决问题再继续，不要启动 receiver 或 Flink。
+
+### 5. 启动其余服务
+
+```bash
 docker compose -f docker-compose-clklog-simple.yml up -d
 ```
 
@@ -112,10 +146,7 @@ docker compose -f docker-compose-clklog-simple.yml up -d
 
 `jobmanager` 容器（使用 `processing` 镜像）启动时，会自动查找 `clklog_dc_data/processing/checkpoints/<PROCESSING_JOB_ID>/` 下最新的 `chk-*`，并从中恢复作业状态。
 
-升级后，这些 checkpoint 仍是 v1.4.1（Flink 1.16）生成的，存在以下兼容性风险：
-
-- Flink 官方只保证 **savepoint** 跨版本兼容，不保证 **checkpoint**。
-- v1.5.0 中 `LogBean` 已迁移到 `clklog-core`，包名发生变化。如果窗口状态里还有未写出的数据，可能无法反序列化。按第 2 步先排空积压，可以降低这一风险。
+这次 Flink 版本仍是 1.20.5，但 `LogBean` 增加了流量判定字段。若窗口状态里还有 v1.5.0 未写出的事件，反序列化可能失败。按第 2 步先排空积压，可以把这个窗口清到接近空。
 
 启动后请观察 `jobmanager` 日志：
 
@@ -123,16 +154,18 @@ docker compose -f docker-compose-clklog-simple.yml up -d
 docker compose -f docker-compose-clklog-full.yml logs -f --tail=200 jobmanager
 ```
 
-如果出现状态恢复失败（例如 `ClassNotFoundException`、`Failed to restore`、`StateMigrationException`），并且 `jobmanager` 容器退出（编排中未配置 `restart` 策略，`ps -a` 显示为 `Exited`）或作业反复重启，请将旧 checkpoint 移走后重新启动：
+如果出现状态恢复失败（例如 `Failed to restore`、`StateMigrationException`、序列化相关异常），并且 `jobmanager` 容器退出（`ps -a` 显示为 `Exited`）或作业反复重启，请将旧 checkpoint 移走后重新启动：
 
 ```bash
 docker compose -f docker-compose-clklog-full.yml down
-sudo mv clklog_dc_data/processing/checkpoints clklog_dc_data/processing/checkpoints.v1.4.1.bak
+sudo mv clklog_dc_data/processing/checkpoints clklog_dc_data/processing/checkpoints.v1.5.0.bak
 sudo bash clklog_init.sh     # 重新创建 checkpoints 目录并设置权限
+docker compose -f docker-compose-clklog-full.yml up -d clickhouse redis mysql clklog-init
+# 确认 log_analysis_bot 存在后
 docker compose -f docker-compose-clklog-full.yml up -d
 ```
 
-> ⚠️ 不带 checkpoint 启动时，作业会从 Kafka `clklog` topic 中**最早保留的消息**开始重新消费（代码使用 `OffsetsInitializer.earliest()`）。Kafka 保留期内的历史消息会再次写入 ClickHouse，导致统计数据重复。
+> ⚠️ 不带 checkpoint 启动时，作业会从 Kafka `clklog` topic 中**最早保留的消息**开始重新消费（代码使用 `OffsetsInitializer.earliest()`）。Kafka 保留期内的历史消息会再次写入 ClickHouse。这些重放事件会按 v1.6.0 的规则分流，机器人进 `log_analysis_bot`，真人再次写入 `log_analysis`，真人侧可能出现重复统计。
 >
 > 如需避免重复，请在移走 checkpoint 前确认积压已清零，并评估是否清理 `clklog` topic 中已消费的历史消息（例如删除并重建 topic）。此操作不可逆，建议先在测试环境演练。
 
@@ -142,17 +175,17 @@ docker compose -f docker-compose-clklog-full.yml up -d
 docker compose -f docker-compose-clklog-simple.yml config | grep 'image:'
 ```
 
-确认业务镜像 tag 全部为 `v1.5.0`，gateway 为 `1.30.8`。
+确认业务镜像 tag 全部为 `v1.6.0`，gateway 仍为 `1.30.8`。基础镜像版本与 v1.5.0 相同。
 
-快速模式输出如下（含 include 进来的 clickhouse、mysql、redis 基础服务，这三个镜像版本与 v1.4.1 相同）：
+快速模式输出如下：
 
 ```text
 image: registry.cn-shanghai.aliyuncs.com/clklog/clickhouse_clickhouse-server:23.2.1
-image: registry.cn-shanghai.aliyuncs.com/clklog/api:v1.5.0
-image: registry.cn-shanghai.aliyuncs.com/clklog/init:v1.5.0
-image: registry.cn-shanghai.aliyuncs.com/clklog/manage:v1.5.0
-image: registry.cn-shanghai.aliyuncs.com/clklog/receiver:v1.5.0
-image: registry.cn-shanghai.aliyuncs.com/clklog/ui:v1.5.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/api:v1.6.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/init:v1.6.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/manage:v1.6.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/receiver:v1.6.0
+image: registry.cn-shanghai.aliyuncs.com/clklog/ui:v1.6.0
 image: registry.cn-shanghai.aliyuncs.com/clklog/nginx:1.30.8
 image: registry.cn-shanghai.aliyuncs.com/clklog/mysql:8.4
 image: registry.cn-shanghai.aliyuncs.com/clklog/redis:7.0
@@ -160,54 +193,60 @@ image: registry.cn-shanghai.aliyuncs.com/clklog/redis:7.0
 
 标准模式还会额外包含：
 
-- `processing:v1.5.0`，`jobmanager` 与 `taskmanager` 各一行
+- `processing:v1.6.0`，`jobmanager` 与 `taskmanager` 各一行
 - `bitnami_kafka:3.6.2`，`kafka` 与 `init-kafka` 各一行
 - `bitnami_zookeeper:3.9.2`
 
 随后执行 `docker compose -f <编排文件> ps -a`，检查所有容器状态均为 `Up`（或 `healthy`）。标准模式中，一次性初始化容器 `init-kafka` 显示为 `Exited (0)` 属于正常现象。
 
-登录前端，确认菜单、图表、项目切换和历史统计数据正常。
+登录前端，确认原有菜单和历史统计仍可打开，并出现「机器人分析」。用一条爬虫 UA 上报一条新事件后，该事件应出现在机器人分析中，而不再增加对应项目的常规浏览量。汇总任务按分钟计算，页面上看到数字可能比入库晚一两分钟。
 
 **标准模式**再打开 Flink 控制台（`http://YOUR_DOMAIN/flink/#/overview`），确认 `clklog-processing` 作业处于 `RUNNING`。
 
+搜索引擎 IP 库可以先不配。不配时，UA 已经识别出的机器人仍写入机器人表，校验状态为未验证。
+
 ## 源码部署
 
-源码部署与新装一致：在**编译机**上编译并制作发布包，上传到服务器后替换，**服务器上不放源码、不编译**。
+运行环境与 v1.5.0 相同：编译机和服务器继续使用 JDK 17；前端继续使用 Node.js `^22.18.0 || >=24.12.0`；标准模式的 Flink 继续使用 **1.20.5**。不需要重装这些组件。
 
 0. **升级前备份**
    - 备份各服务目录（如 `/usr/local/services/clklog-*`，含旧 jar、`application.yml` 与 `config.properties`）。
-   - 备份前端静态目录（如 `/usr/share/nginx/html`），**尤其是其中的 `config.js`**，后面重新部署前端时要用。
-   - 保留 JDK 8 与 Flink 1.16 的安装目录，回滚时使用。
+   - 备份 `clklog-init` 工作目录下的整个 `scripts` 目录。
+   - 备份前端静态目录（如 `/usr/share/nginx/html`），**尤其是其中的 `config.js`**。
+   - 备份 ClickHouse 库。本次只做加表，备份用于回滚后核对数据，不是为了执行删表。
 
-1. **准备环境**（详见[环境准备](../docs/preparation.md)）
-   - 编译机：JDK 17、Maven 3.6+、Node.js `^22.18.0 || >=24.12.0`（npm >= 10）；标准模式另需 Python 3。不再需要旧版的 `NODE_OPTIONS=--openssl-legacy-provider`。
-   - 服务器：JDK 17；标准模式另需 Flink 1.20.5。服务器不需要 Maven、Node.js、Python。
+1. **在编译机上制作发布包并上传**
 
-2. **在编译机上制作发布包并上传**
-   - 按[应用部署](../docs/deployment.md)第 1.3、1.4 节编译后端和前端、展平 `clklog-processing` 的 jar，打包后上传到服务器并解压，得到 `clklog-release` 发布包目录。
+   编译方式与[应用部署](../docs/deployment.md)第 1.3、1.4 节相同。标准模式仍要在编译机上执行 `clklog-processing/scripts/flatten_mr_jar.py` 展平 jar。服务器上不编译。
 
-3. **替换后端服务**
-   - 用发布包中的 jar 替换 `clklog-api`、`clklog-init`、`clklog-manage`、`clklog-receiver` 的旧 jar，把服务改为 JDK 17 运行后重启。
-   - 各服务的 `application.yml` 可以沿用，无需修改；**无需单独部署 `clklog-core.jar`**。
-   - 确认 `clklog-api` 工作目录下有 `sql/trend_prediction_for_in_dates.sql`，没有则从发布包的 `api/sql` 复制（缺少时今日流量趋势接口会报错）。
+2. **先升级初始化服务并建表**
+   - 用发布包中的 `init/scripts` **整目录覆盖** 服务器 `clklog-init` 工作目录下的 `scripts`。其中必须包含更新后的 `init.sql`，以及 `bot_overview_bydate.sql`、`bot_category_summary_bydate.sql`、`bot_area_bydate.sql`、`bot_engine_page_summary_bydate.sql`、`bot_engine_page_detail_bydate.sql`、`bot_ip_detail_bydate.sql`、`bot_ai_page_summary_bydate.sql`、`bot_ai_page_detail_bydate.sql`。
+   - `clklog-init` 的 jar 可以不换（Java 代码无变更）。程序从**工作目录**读取 `scripts`，只换 jar、不换 `scripts` 时，新表不会被创建。
+   - 在服务器正在使用的 `application.yml` 里，给 `init.quartz` 追加下面 8 项（已有任务保持不动）：
 
-4. **Flink 升级与数据处理任务（仅标准模式）**
-   - 将 Flink 升级至 **1.20.5**（`flink-1.20.5-bin-scala_2.12.tgz`）。
-   - 在 Flink `conf/config.yaml` 中设置 `classloader.check-leaked-classloader: false`，并检查 `env.java.opts.all` 是否包含 JDK 17 模块开放参数。
-     Flink 1.20 自带的 `config.yaml` 一般已有 `env.java.opts.all` 配置项，请在原值基础上补充缺少的参数，**不要在文件末尾再追加一个 `env:` 块**，以免产生 YAML 重复键或覆盖默认参数。
-     具体操作见[应用部署](../docs/deployment.md)第 8 节。
-   - 用发布包中已展平的 `processing/clklog-processing-jar-with-dependencies.jar` 替换旧 jar，`config.properties` 可以沿用。
-   - TaskManager 运行作业时会从**自身工作目录**读取 `config.properties`。请在 `clklog-processing` 工作目录内重启 Flink 集群，再使用 `/usr/local/services/flink-1.20.5/bin/flink run` 提交作业，详见[应用部署](../docs/deployment.md)第 8 节。
-   - 作业状态恢复的处理方式与 Docker 部署一致，原因和风险见升级步骤 5.1：
-     1. 升级前先停止 `clklog-receiver`，等 Kafka 消费积压清零后，再停止旧作业。
-     2. 新作业提交时先尝试用 `-s` 指定 v1.4.1 最新的 checkpoint 恢复（`-s file:///usr/local/services/clklog-processing/checkpoints/<旧job-id>/chk-<num>`）。
-     3. 如果恢复失败（作业无法启动，日志报状态恢复相关错误），去掉 `-s` 重新提交。此时作业会从 Kafka 最早保留的消息开始重新消费，可能导致数据重复。
+     ```yaml
+     bot_overview_bydate: '0 */1 * * * ?'
+     bot_category_summary_bydate: '0 */1 * * * ?'
+     bot_area_bydate: '0 */1 * * * ?'
+     bot_engine_page_summary_bydate: '0 */1 * * * ?'
+     bot_engine_page_detail_bydate: '0 */1 * * * ?'
+     bot_ip_detail_bydate: '0 */1 * * * ?'
+     bot_ai_page_summary_bydate: '0 */1 * * * ?'
+     bot_ai_page_detail_bydate: '0 */1 * * * ?'
+     ```
 
-5. **替换前端**
-   - 清空 `/usr/share/nginx/html`，拷贝发布包 `ui` 目录下的全部文件至该目录，然后**用升级前备份的 `config.js` 覆盖** `/usr/share/nginx/html/config.js`，恢复原有的接口地址配置。
-     > ⚠️ 发布包里 `config.js` 的默认值是演示配置：接口地址为 `http://YOUR_DOMAIN/...` 占位符，且 `is_clklog_demo_environment: true`。直接使用会导致前端无法访问接口。
-     >
-     > 旧版 `config.js` 只有 `BASE_API`、`BASE_API_MANAGE` 两项，可以直接沿用；如需保持 120 秒的接口超时，可补充 `clklog_api_timeout: 120`。
+   - 此时先不要启动新的 receiver 和 Flink。重启 `clklog-init`，确认 ClickHouse 中已有 `log_analysis_bot` 和上面的 `bot_*` 表。
+
+3. **替换接收、查询和数据处理**
+   - 替换 `clklog-api`、`clklog-receiver` 的 jar 后，用 JDK 17 重启。这两个服务的 `application.yml` 可以沿用。导出上限不写时默认为 5000 行；需要调整时增加 `clklog-api.export-max-rows`，或设置环境变量 `CLKLOG_BOT_EXPORT_MAXROWS`。
+   - `clklog-manage` 源码无变更，可以不替换。
+   - **无需单独部署 `clklog-core.jar`**，它已经打进 api、receiver、processing。
+   - 标准模式：用已展平的 `processing/clklog-processing-jar-with-dependencies.jar` 替换旧 jar。`config.properties` 可以沿用；IP 库键的默认值是 `ClkLog:Traffic:SearchEngineIpLibrary`。
+   - 作业状态恢复与 Docker 部署的第 5.1 节相同：先停 receiver、排空 Kafka，再停旧作业；提交时先用 `-s` 指向 v1.5.0 最新 checkpoint；恢复失败则去掉 `-s` 重新提交。去掉之后会从 Kafka 最早保留的消息重新消费，真人数据可能重复。
+
+4. **替换前端**
+   - 清空 `/usr/share/nginx/html`，拷贝发布包 `ui` 目录下的全部文件，然后**用升级前备份的 `config.js` 覆盖** `/usr/share/nginx/html/config.js`。
+     > ⚠️ 发布包里 `config.js` 的默认值是演示配置。直接使用会导致前端无法访问接口。v1.5.0 的 `config.js` 可以直接沿用。
 
 ## 回滚
 
@@ -217,14 +256,14 @@ image: registry.cn-shanghai.aliyuncs.com/clklog/redis:7.0
 docker compose -f docker-compose-clklog-simple.yml down
 
 cd ..
-# 直接覆盖解压：恢复 v1.4.1 的编排文件、.env、clklog_init.sh 与 clklog_dc_config/，不会触碰 clklog_dc_data/
-tar -xzf clklog-compose-1.4.1.bak.tar.gz
+# 直接覆盖解压：恢复 v1.5.0 的编排文件、.env、clklog_init.sh 与 clklog_dc_config/，不会触碰 clklog_dc_data/
+tar -xzf clklog-compose-1.5.0.bak.tar.gz
 
 cd clklog-docker-compose
-grep '^CLKLOG_VER=' .env          # 应输出 CLKLOG_VER=v1.4.1
+grep '^CLKLOG_VER=' .env          # 应输出 CLKLOG_VER=v1.5.0
 
-# 仅标准模式：v1.5.0 期间生成的 checkpoint 来自 Flink 1.20，v1.4.1（Flink 1.16）无法恢复，启动前先移走并重建目录
-# sudo mv clklog_dc_data/processing/checkpoints clklog_dc_data/processing/checkpoints.v1.5.0.bak
+# 仅标准模式：若 v1.6.0 的 checkpoint 无法被当前作业恢复，启动前先移走并重建目录
+# sudo mv clklog_dc_data/processing/checkpoints clklog_dc_data/processing/checkpoints.v1.6.0.bak
 # sudo bash clklog_init.sh
 
 docker compose -f docker-compose-clklog-simple.yml up -d
@@ -232,55 +271,56 @@ docker compose -f docker-compose-clklog-simple.yml up -d
 
 > ⚠️ **不要删除 `clklog-docker-compose` 目录后再解压。** 数据目录 `clklog_dc_data/` 位于该目录内，而且没有包含在备份包中，删除后数据将无法恢复。
 
-**源码部署**回滚：停止各服务，用升级前备份的 jar、配置文件和前端静态目录覆盖回去，并把服务改回 JDK 8 运行；标准模式还要改回 Flink 1.16 集群重新提交作业。v1.5.0 期间生成的 checkpoint 来自 Flink 1.20，Flink 1.16 无法恢复，提交时不要用 `-s` 指定它们（不带状态提交会重新消费 Kafka，见下文说明）。
+**源码部署**回滚：停止各服务，用升级前备份的 jar、`scripts`、配置文件和前端静态目录覆盖回去。`clklog-init` 的 `application.yml` 去掉本次追加的 8 个任务后再启动。标准模式改回 v1.5.0 的 processing jar 重新提交作业；v1.6.0 期间生成的 checkpoint 若无法恢复，提交时不要加 `-s`。
 
-数据库结构未变化，回滚后 `clklog_dc_data` 中的历史数据可被 v1.4.1 正常使用。
+机器人表可以留在 ClickHouse 中，v1.5.0 不会读取它们。升级期间写入 `log_analysis_bot` 的事件不会自动回到 `log_analysis`，回滚后的常规报表里看不到这部分流量。
 
-标准模式移走 checkpoint 后，作业会从 Kafka 最早保留的消息开始重新消费，可能导致数据重复（说明见升级步骤 5.1）。建议回滚前也按升级步骤第 2 步，先停止 `clklog-receiver` 并排空积压。
+标准模式移走 checkpoint 后，作业会从 Kafka 最早保留的消息开始重新消费，可能导致数据重复（说明见升级步骤 5.1）。
 
 ## 常见问题
 
-**启动报 `invalid reference format`**：`.env` 缺少 `CLKLOG_VER=v1.5.0` 或值为空，见升级步骤第 4 步。
+**启动报 `invalid reference format`**：`.env` 缺少 `CLKLOG_VER=v1.6.0` 或值为空，见升级步骤第 3 步。
 
-**标准模式 Flink 作业反复重启，日志报 `InaccessibleObjectException: Unable to make field ... java.util.Arrays$ArrayList.a accessible`**
+**快速模式 `clklog-receiver` 反复重启，日志里有 `Missing bot table` 或 `log_analysis_bot`**
 
-Flink 容器缺少 JDK 17 模块开放配置。请确认使用的是 v1.5.0 的 `docker-compose-clklog-full.yml`。
+机器人表还没有建好，receiver 在启动检查时退出。确认 `clklog-init` 使用的是 v1.6.0 镜像，并按升级步骤第 4 步核对 `EXISTS TABLE`。表出现后再启动 receiver。
 
-源码部署时，请检查 Flink `conf/config.yaml` 中的 `env.java.opts.all`，参见[应用部署](../docs/deployment.md)第 8 节。
+**标准模式 `jobmanager` 退出，日志在打开 ClickHouse 时报机器人表不存在**
 
-若使用自定义编排文件，在 `jobmanager` 和 `taskmanager` 的 `FLINK_PROPERTIES` 中补充：
+同样先完成升级步骤第 4 步，再启动 `jobmanager`。这个容器没有 `restart` 策略，建表后需要再执行一次 `up -d`。
 
-```text
-classloader.check-leaked-classloader: false
-env.java.opts.all: --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED
-```
+**标准模式升级后 `jobmanager` 报 `Failed to restore` 或序列化错误**
 
-**标准模式 Flink 作业报 `NoClassDefFoundError`（Apache HttpClient5 / ClickHouse 连接实现相关）**
+v1.5.0 的 checkpoint 与新的 `LogBean` 不兼容。处理方法见升级步骤 5.1。
 
-使用了未展平的 multi-release jar。请使用官方 `clklog/processing:v1.5.0` 镜像。
+**「机器人分析」打开后全是空的**
 
-源码部署时，请在编译机上执行 `clklog-processing/scripts/flatten_mr_jar.py` 展平 jar，重新上传后再提交作业。
+新表只统计升级之后写入 `log_analysis_bot` 的事件，历史流量不会补进去。请先确认有新的机器人请求入库，并等待一两分钟让汇总任务跑完。
 
-**标准模式升级后 `jobmanager` 容器退出（`Exited`）或作业反复重启，日志报 `ClassNotFoundException` / `Failed to restore` 等状态恢复错误**
+源码部署时，若 `application.yml` 没有追加 8 个 `bot_*` 任务，或工作目录里没有对应的 sql，汇总会一直为空。明细表 `log_analysis_bot` 有数据、汇总表没有数据时，就是这个原因。
 
-镜像自动从 v1.4.1 的 checkpoint 恢复失败，处理方法见升级步骤 5.1。
+**升级后常规报表的新增流量变少**
+
+这是分流结果。爬虫、脚本、无头浏览器和命中排除 UA 的新事件改记在机器人分析中，不再计入常规浏览量。升级前的历史数字不会因此被改写。
+
+**排除 UA 里的旧规则还有效吗**
+
+有效。字段仍是 `excludedUa`。区别是命中后写入机器人表，供机器人分析查看，而不是直接丢弃。排除 IP、排除 URL 参数的行为与 v1.5.0 相同。
+
+**是否必须配置搜索引擎 IP 库**
+
+不必须。Redis 中没有 `ClkLog:Traffic:SearchEngineIpLibrary` 时，系统仍按 UA 分流。IP 未命中只表示未验证，不会把机器人改判为真人。本版本不会自动抓取或更新这个库。
 
 **能否直接用新包里的 `.env`**
 
-不能。新包 `.env` 是默认示例值。直接覆盖后，数据库密码、`TOKEN_SECRET`、`PROCESSING_JOB_ID` 会和现有环境不一致。
+不能。新包 `.env` 是默认示例值。只在原 `.env` 上把版本改成 `CLKLOG_VER=v1.6.0`。
 
-只在原 `.env` 上把版本改成 `CLKLOG_VER=v1.5.0`。
+**是否需要重跑 `mysql_clklog.sql`**：不需要。
 
-**是否需要重跑 `mysql_clklog.sql` 或 ClickHouse `init.sql`**：不需要，v1.5.0 与 v1.4.1 数据库结构完全一致。
+**是否需要手工执行一份升级 SQL**：正常不需要。v1.6.0 的 `clklog-init` 启动时会执行 `scripts/init.sql`。源码仓部署模板 README 里写的 `upgrade_ua_routing_v1.sql` 不在当前代码目录中，请以 `clklog-init/scripts/init.sql` 为准。
 
-**编译机构建 `clklog-ui` 报 Node 版本不匹配（`EBADENGINE` / Vite 启动失败）**
+**从更早版本（v1.5.0 之前）跨版本升级**
 
-v1.5.0 起前端要求 Node `^22.18.0 || >=24.12.0`。请升级编译机的 Node，或用 `nvm` 切换后再试。
+先按 v1.5.0 发布包中的升级手册，完成 JDK 17、Flink 1.20.5 和 Vue 3 的升级。
 
-不要再设置 `NODE_OPTIONS=--openssl-legacy-provider`。
-
-**从更早版本（v1.4.1 之前）跨版本升级**
-
-先按 `v1.4.1` 的变更说明，完成容器编排结构以及 `.env` 里 `CLKLOG_VER` 机制的迁移。
-
-然后再按本指南升级到 `v1.5.0`。
+然后再按本指南升级到 `v1.6.0`。

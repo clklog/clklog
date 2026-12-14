@@ -3,10 +3,10 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.5.0    |
-| **版本发布时间** | 2026-12-10 |
+| **代码版本号**   | v1.6.0    |
+| **版本发布时间** | 2026-12-14 |
 
-> 本文用于**全新安装**。已部署 v1.4.1 的用户请按[升级操作手册](../changes/upgrade.md)升级，不要按本文重新安装，以免覆盖现有配置。
+> 本文用于**全新安装**。已经在运行的环境请按[升级操作手册](../changes/upgrade.md)升级，不要按本文重新安装，以免覆盖现有配置。该手册只覆盖 v1.5.0 → v1.6.0；v1.5.0 之前的版本请先完成上一版升级。
 
 ## 1. 环境准备
 
@@ -59,30 +59,30 @@ ClkLog Docker Compose 提供两种部署模式。
 
 ### 3.1 下载并解压部署包
 
-1. 下载 `clklog-docker-compose-v1.5.0.tar.gz`（任选其一即可）：
+1. 下载 `clklog-docker-compose-v1.6.0.tar.gz`（任选其一即可）：
 
    - GitHub 下载：
 
      ```bash
-     curl -L -O https://github.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     curl -L -O https://github.com/clklog/clklog/releases/download/v1.6.0/clklog-docker-compose-v1.6.0.tar.gz
      ```
 
    - Gitee 下载：
 
      ```bash
-     curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     curl -L -O https://gitee.com/clklog/clklog/releases/download/v1.6.0/clklog-docker-compose-v1.6.0.tar.gz
      ```
 
    - GitCode 下载：
 
      ```bash
-     curl -L -O https://gitcode.com/clklog/clklog/releases/download/v1.5.0/clklog-docker-compose-v1.5.0.tar.gz
+     curl -L -O https://gitcode.com/clklog/clklog/releases/download/v1.6.0/clklog-docker-compose-v1.6.0.tar.gz
      ```
 
 2. 解压并进入部署目录：
 
    ```bash
-   tar -zxvf clklog-docker-compose-v1.5.0.tar.gz
+   tar -zxvf clklog-docker-compose-v1.6.0.tar.gz
    cd clklog-docker-compose
    ```
 
@@ -101,7 +101,7 @@ sudo bash clklog_init.sh
 
 ### 3.3 确认配置
 
-- `.env` 已预置 `CLKLOG_VER=v1.5.0` 和默认数据库账号密码。
+- `.env` 已预置 `CLKLOG_VER=v1.6.0` 和默认数据库账号密码。
 
   默认值是公开的，**生产环境请务必在首次启动前修改** `.env` 中的 `CK_USER_PWD`、`MYSQL_ROOT_PASSWORD`、`TOKEN_SECRET`。
 
@@ -119,20 +119,34 @@ sudo bash clklog_init.sh
 
 ### 3.4 启动服务
 
-在 `clklog-docker-compose` 目录下执行对应模式的启动命令。
+在 `clklog-docker-compose` 目录下执行。后文 `<compose-file>` 在快速模式为 `docker-compose-clklog-simple.yml`，在标准模式为 `docker-compose-clklog-full.yml`。
 
-首次启动会拉取镜像，并初始化 MySQL / ClickHouse，大约 1～3 分钟。
-
-快速模式：
+首次启动会拉取镜像。`clklog-init` 创建 ClickHouse 库表，其中包含机器人明细表 `log_analysis_bot`。这张表出现之前，快速模式的接收服务起不来，标准模式的 Flink 作业会在连接 ClickHouse 后退出。`jobmanager` 没有自动重启，所以先建表，再启动其余服务。
 
 ```bash
-docker compose -f docker-compose-clklog-simple.yml up -d
+docker compose -f <compose-file> pull
+docker compose -f <compose-file> up -d clickhouse redis mysql clklog-init
 ```
 
-标准模式（含 Zookeeper、Kafka、Flink `jobmanager` 与 `taskmanager`）：
+等待约 20 秒，确认机器人表已经存在（应输出 `1`）。账号、密码和库名以当前 `.env` 为准：
 
 ```bash
-docker compose -f docker-compose-clklog-full.yml up -d
+set -a && . ./.env && set +a
+docker compose -f <compose-file> exec clickhouse \
+  clickhouse-client -u "$CK_USER_NAME" --password "$CK_USER_PWD" \
+  -q "EXISTS TABLE ${CLKLOG_LOG_DB}.log_analysis_bot"
+```
+
+输出不是 `1` 时，先查看初始化日志，不要继续启动接收端或 Flink：
+
+```bash
+docker compose -f <compose-file> logs --tail=200 clklog-init
+```
+
+确认后再启动全部服务：
+
+```bash
+docker compose -f <compose-file> up -d
 ```
 
 ### 3.5 验证
@@ -161,6 +175,7 @@ docker compose -f docker-compose-clklog-full.yml up -d
 
    - **前端管理后台**：`http://YOUR_DOMAIN/`
      - 默认登录账号：`admin`，密码：`clklog`
+     - 登录后侧边栏应有「机器人分析」
    - **埋点接收测试**：`http://YOUR_DOMAIN/receiver/api/gp?project=clklogapp&token=5388ed7459ba4c4cad0c8693fb85630a`
      - 返回 HTTP `200` 即表示接收服务可正常访问，可用 `curl -i "<上述地址>"` 查看状态码。
 
@@ -168,6 +183,7 @@ docker compose -f docker-compose-clklog-full.yml up -d
 
    - **Flink 后台**：`http://YOUR_DOMAIN/flink/#/overview`
    - `clklog-processing` 作业处于 `RUNNING` 状态。
+   - `jobmanager` 为 `Exited`，且日志里出现 `log_analysis_bot` 不存在时，回到第 3.4 节确认该表，然后重新执行 `docker compose -f docker-compose-clklog-full.yml up -d`。
 
 4. 埋点接入参考：[SDK 埋点集成参考](https://clklog.com/integration/reference.html)
 
@@ -188,7 +204,7 @@ docker compose -f docker-compose-clklog-simple.yml down
 docker compose -f docker-compose-clklog-full.yml up -d
 ```
 
-启动完成后按第 3.5 节确认容器状态，并确认 Flink 作业处于 `RUNNING`。
+启动完成后按第 3.5 节确认容器状态，并确认 Flink 作业处于 `RUNNING`。若 `jobmanager` 因缺少 `log_analysis_bot` 退出，先按第 3.4 节确认该表，再执行一次上面的 `up -d`。
 
 ### 4.2 标准模式切换为快速模式
 

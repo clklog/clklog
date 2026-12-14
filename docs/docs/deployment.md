@@ -3,8 +3,8 @@
 | **版权所有**     | ClkLog     |
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
-| **代码版本号**   | v1.5.0    |
-| **版本发布时间** | 2026-12-10 |
+| **代码版本号**   | v1.6.0    |
+| **版本发布时间** | 2026-12-14 |
 
 ## 1. 部署前准备、编译与发布包
 
@@ -198,9 +198,17 @@ ClkLog 初始化服务，用于 ClickHouse 数据库初始化和定时脚本任�
        visituri_detail_bydate: '0 */1 * * * ?'
        visitor_detail_byinfo: '0 */1 * * * ?'
        visitor_detail_bysession: '0 */1 * * * ?'
+       bot_overview_bydate: '0 */1 * * * ?'
+       bot_category_summary_bydate: '0 */1 * * * ?'
+       bot_area_bydate: '0 */1 * * * ?'
+       bot_engine_page_summary_bydate: '0 */1 * * * ?'
+       bot_engine_page_detail_bydate: '0 */1 * * * ?'
+       bot_ip_detail_bydate: '0 */1 * * * ?'
+       bot_ai_page_summary_bydate: '0 */1 * * * ?'
+       bot_ai_page_detail_bydate: '0 */1 * * * ?'
    ```
 
-   > `jdbc-url` 连接的是 `default` 库，服务启动后会自动创建 `log-db` 指定的 `clklog` 库及其数据表。`quartz` 下是各统计任务的执行周期（Cron 表达式），默认每分钟执行一次。
+   > `jdbc-url` 连接的是 `default` 库，服务启动后会自动创建 `log-db` 指定的 `clklog` 库及其数据表。`quartz` 下是各统计任务的执行周期（Cron 表达式），默认每分钟执行一次。最后 8 项是机器人分析的按日汇总。漏掉时，机器人明细仍会入库，但「机器人分析」页面的汇总一直为空。发布包里的 `scripts` 必须包含 `init.sql` 和对应的 `bot_*.sql`，程序从本服务的工作目录读取这些文件。
 
 3. **创建服务**
 
@@ -239,7 +247,7 @@ ClkLog 初始化服务，用于 ClickHouse 数据库初始化和定时脚本任�
    clickhouse-client -u default --password 123456 -q "SHOW TABLES FROM clklog"
    ```
 
-   能看到 `log_analysis` 和多张统计表即说明初始化成功。如果为空，可查看 `/usr/local/services/clklog-init/log/` 下的日志，或执行 `journalctl -u clklog-init -n 50`。
+   能看到 `log_analysis`、`log_analysis_bot` 以及 `bot_overview_bydate` 等 `bot_` 开头的表，即说明初始化成功。如果为空或没有 `log_analysis_bot`，可查看 `/usr/local/services/clklog-init/log/` 下的日志，或执行 `journalctl -u clklog-init -n 50`。确认该表存在后，再部署第 7 节的接收服务和第 8 节的 Flink 作业。
 
 ---
 
@@ -569,6 +577,8 @@ ClkLog 数据接收服务，用于接收客户端通过神策 SDK 埋点采集�
 
 4. **启动服务**
 
+   快速模式启动时会检查 `log_analysis_bot`。请先完成第 3 节，并确认该表已经存在，再启动本服务。
+
    ```bash
    systemctl daemon-reload
    systemctl enable --now clklog-receiver
@@ -660,6 +670,8 @@ ClkLog 数据处理服务，依托 Flink 消费 Kafka 数据并写入 ClickHouse
    > `flink.checkpoint` 是作业状态的保存目录；`processing-file-location` 是 `iplib` 所在的目录。
 
 4. **启动应用程序**
+
+   提交作业前确认第 3 节已经建好 `log_analysis_bot`。表不存在时，作业会在连接 ClickHouse 后失败。
 
    进入 `clklog-processing` 目录，重启 Flink 集群，然后提交作业：
 
@@ -816,7 +828,7 @@ Nginx 作为统一入口，托管前端静态文件，并把 `/api`、`/manage`�
 
 2. **访问前端**
 
-   浏览器打开 `http://YOUR_DOMAIN/`，使用预置账号 `admin`、密码 `clklog` 登录。首次登录后请及时修改密码。
+   浏览器打开 `http://YOUR_DOMAIN/`，使用预置账号 `admin`、密码 `clklog` 登录。首次登录后请及时修改密码。侧边栏应有「机器人分析」。
 
 3. **访问接口文档**
 
