@@ -497,13 +497,14 @@
   </div>
 </template>
 
-<script>
-import * as echarts from "echarts";
-import { ElMessage } from "element-plus";
-import { Search, Download } from "@element-plus/icons-vue";
-import { useTrackingStore } from "@/stores/tracking";
-import { formatTime } from "@/utils/format";
-import { averageRules } from "@/utils/percent";
+<script setup lang="ts">
+import * as echarts from 'echarts'
+import { ElMessage } from 'element-plus'
+import { Search, Download } from '@element-plus/icons-vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useTrackingStore } from '@/stores/tracking'
+import { formatTime } from '@/utils/format'
+import { averageRules } from '@/utils/percent'
 import {
   getBotOverviewApi,
   getBotCategoryApi,
@@ -513,824 +514,1084 @@ import {
   getBotIpDetailApi,
   getAiCrawlerSummaryApi,
   getAiCrawlerPagesApi,
-} from "@/api/trackingapi/bot";
-import { exportEnginePageDetailApi, exportAiPageDetailApi, exportBotIpDetailApi } from "@/api/trackingapi/download";
-import { blobDownloads } from "@/utils/localDownloadUtil";
+} from '@/api/trackingapi/bot'
+import {
+  exportEnginePageDetailApi,
+  exportAiPageDetailApi,
+  exportBotIpDetailApi,
+} from '@/api/trackingapi/download'
+import { blobDownloads } from '@/utils/localDownloadUtil'
+
+defineOptions({ name: 'BotAnalysis' })
 
 // 饼图可选色值（机器人分类环形图，按数据顺序依次循环取色）
-const PIE_COLORS = ["#2C7BE5", "#80B0EF", "#C4EBAD", "#85DEC8", "#FFF2CE", "#FFDE84"];
+const PIE_COLORS = ['#2C7BE5', '#80B0EF', '#C4EBAD', '#85DEC8', '#FFF2CE', '#FFDE84']
 
-const CATEGORY_NAMES = {
-  search_engine: "搜索引擎",
-  ai_crawler: "AI爬虫",
-  script_crawler: "脚本爬虫",
-  headless_browser: "无头浏览器",
-  other: "未知/可疑机器人",
-};
+const CATEGORY_NAMES: Record<string, string> = {
+  search_engine: '搜索引擎',
+  ai_crawler: 'AI爬虫',
+  script_crawler: '脚本爬虫',
+  headless_browser: '无头浏览器',
+  other: '未知/可疑机器人',
+}
 
 // IP2LOCATION 部分国家返回两位码，此处映射为中文名
-const COUNTRY_CODE_NAMES = {
-  gb: "英国",
-  us: "美国",
-  jp: "日本",
-  kr: "韩国",
-  ru: "俄罗斯",
-  de: "德国",
-  fr: "法国",
-  in: "印度",
-};
+const COUNTRY_CODE_NAMES: Record<string, string> = {
+  gb: '英国',
+  us: '美国',
+  jp: '日本',
+  kr: '韩国',
+  ru: '俄罗斯',
+  de: '德国',
+  fr: '法国',
+  in: '印度',
+}
 
-const AI_SOURCE_NAMES = {
-  meta: "Meta",
-  bytedance: "字节跳动",
-  "reflection-ai": "Reflection AI",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  duckassist: "DuckDuckGo AI",
-  perplexity: "Perplexity",
-  deepseek: "DeepSeek",
-  youchat: "You",
-  commoncrawl: "Common Crawl",
-  amazon: "Amazon",
-  cohere: "Cohere",
-  iask: "iAsk",
-  mistral: "Mistral",
-  "applebot-extended": "Applebot扩展",
-};
+const AI_SOURCE_NAMES: Record<string, string> = {
+  meta: 'Meta',
+  bytedance: '字节跳动',
+  'reflection-ai': 'Reflection AI',
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  duckassist: 'DuckDuckGo AI',
+  perplexity: 'Perplexity',
+  deepseek: 'DeepSeek',
+  youchat: 'You',
+  commoncrawl: 'Common Crawl',
+  amazon: 'Amazon',
+  cohere: 'Cohere',
+  iask: 'iAsk',
+  mistral: 'Mistral',
+  'applebot-extended': 'Applebot扩展',
+}
 
-const ENGINE_NAMES = {
-  baidu: "百度",
-  google: "谷歌",
-  bing: "必应",
-  sogou: "搜狗",
-  qihoo360: "360搜索",
-  yisou: "神马",
-  yandex: "Yandex",
-  duckduckgo: "DuckDuckGo",
-  apple: "苹果",
-  huawei: "华为",
-  brave: "Brave",
-  other: "其他",
-};
+const ENGINE_NAMES: Record<string, string> = {
+  baidu: '百度',
+  google: '谷歌',
+  bing: '必应',
+  sogou: '搜狗',
+  qihoo360: '360搜索',
+  yisou: '神马',
+  yandex: 'Yandex',
+  duckduckgo: 'DuckDuckGo',
+  apple: '苹果',
+  huawei: '华为',
+  brave: 'Brave',
+  other: '其他',
+}
 
 // 标签背景色板：按名称稳定散列取色，同名标签颜色固定；超过 8 个名字时循环取色
 const TAG_PALETTE = [
-  "#2C7BE5", "#5AB1EF", "#85DEC8", "#C4EBAD", "#FFDE84", "#FEB272", "#5DBAF7", "#80B0EF",
-];
+  '#2C7BE5',
+  '#5AB1EF',
+  '#85DEC8',
+  '#C4EBAD',
+  '#FFDE84',
+  '#FEB272',
+  '#5DBAF7',
+  '#80B0EF',
+]
 
 // 命中原因筛选选项：键与后端 BotDicts.REASON_NAMES 一致
 const REASON_OPTIONS = [
-  { value: "ua_ai_crawler", label: "AI爬虫UA" },
-  { value: "search_engine_ua", label: "搜索引擎UA" },
-  { value: "ua_script", label: "脚本特征" },
-  { value: "ua_headless", label: "无头浏览器" },
-  { value: "ua_blacklist", label: "浏览器黑名单" },
-  { value: "ua_device_class", label: "机器人设备特征" },
-  { value: "ua_agent_class", label: "机器人UA特征" },
-  { value: "ua_attack_payload", label: "攻击载荷" },
-];
+  { value: 'ua_ai_crawler', label: 'AI爬虫UA' },
+  { value: 'search_engine_ua', label: '搜索引擎UA' },
+  { value: 'ua_script', label: '脚本特征' },
+  { value: 'ua_headless', label: '无头浏览器' },
+  { value: 'ua_blacklist', label: '浏览器黑名单' },
+  { value: 'ua_device_class', label: '机器人设备特征' },
+  { value: 'ua_agent_class', label: '机器人UA特征' },
+  { value: 'ua_attack_payload', label: '攻击载荷' },
+]
 
-export default {
-  name: "BotAnalysis",
-  components: { Search, Download },
-  data() {
-    return {
-      timeFlag: "today",
-      dateRange: [],
-      categoryDisplayMode: "pie",
-      areaDisplayMode: "bar",
-      engineDisplayMode: "bar",
-      aiDisplayMode: "bar",
-      // 日期快捷按钮：与趋势分析（filterBar）保持一致
-      dateShortcuts: [
-          {
-            text: "近一周",
-            value() {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 7);
-              return [start, end];
-            },
-          },
-          {
-            text: "近一个月",
-            value() {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 30);
-              return [start, end];
-            },
-          },
-          {
-            text: "近三个月",
-            value() {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 90);
-              return [start, end];
-            },
-          },
-          {
-            text: "近六个月",
-            value() {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 180);
-              return [start, end];
-            },
-          },
-          {
-            text: "近一年",
-            value() {
-              const end = new Date();
-              const start = new Date();
-              start.setTime(start.getTime() - 3600 * 1000 * 24 * 365);
-              return [start, end];
-            },
-          },
-      ],
-      filterBarParams: {
-        startTime: "",
-        endTime: "",
+type ChartKey = 'categoryChart' | 'barChart' | 'engineChart' | 'aiChart'
+type ChartInstance = ReturnType<typeof echarts.init>
+
+interface DayQuery {
+  projectName: string
+  startTime: string
+  endTime: string
+  timeType: 'day'
+}
+
+interface OverviewRow {
+  name: string
+  pv: number
+  visitCount: number
+  uv: number
+  ipCount: number
+  avgPv: number
+  avgVisitTime: number
+}
+
+interface CategoryRow {
+  botCategory: string
+  categoryName: string
+  ipCount: number
+  ipRatio?: number
+}
+
+interface AreaRow {
+  region: string
+  province: string
+  country: string
+  ipCount: number
+  pv: number
+  visitCount: number
+}
+
+interface AreaRegionItem {
+  name: string
+  ipCount: number
+  isChina: boolean
+  rateText: string
+}
+
+interface EngineSummaryRow {
+  engine: string
+  engineName: string
+  pageCount: number
+  ipCount: number
+}
+
+interface EngineTableItem {
+  engineName: string
+  pageCount: number
+  ipCount: number
+  rateText: string
+}
+
+interface AiSummaryRow {
+  source: string
+  sourceName: string
+  pageCount: number
+  ipCount: number
+}
+
+interface AiTableItem {
+  sourceName: string
+  pageCount: number
+  ipCount: number
+  rateText: string
+}
+
+interface NamedCount {
+  engineName?: string
+  sourceName?: string
+  crawlCount?: number
+}
+
+interface EnginePageRow {
+  title?: string
+  url?: string
+  engines: string[]
+  engineCounts?: NamedCount[]
+  crawlCount?: number
+  lastCrawlTime?: string
+}
+
+interface AiPageRow {
+  title?: string
+  url?: string
+  sources: string[]
+  sourceCounts?: NamedCount[]
+  crawlCount?: number
+  lastCrawlTime?: string
+}
+
+interface IpDetailRow {
+  ip?: string
+  country: string
+  province: string
+  categoryName?: string
+  uaOwnerName?: string
+  uaOwner?: string
+  hitReasons?: string
+  pv?: number
+  visitCount?: number
+  avgPv?: number
+  avgVisitTime?: number
+  lastVisitTime?: string
+}
+
+interface ListResp<T> {
+  list?: T[]
+  total?: number
+  totalIpCount?: number
+  regions?: string[]
+  bot?: Partial<OverviewRow>
+  human?: Partial<OverviewRow>
+}
+
+interface TipItem {
+  name?: string
+  value?: number | string
+  percent?: number
+  marker?: string
+  seriesName?: string
+  dataIndex?: number
+}
+
+interface ExportBody {
+  data?: Blob
+}
+
+interface SortChange {
+  prop?: string
+  order?: string | null
+}
+
+const EMPTY_OVERVIEW: OverviewRow = {
+  name: '',
+  pv: 0,
+  visitCount: 0,
+  uv: 0,
+  ipCount: 0,
+  avgPv: 0,
+  avgVisitTime: 0,
+}
+
+const trackingStore = useTrackingStore()
+
+const timeFlag = ref('today')
+const dateRange = ref<string[]>([])
+const categoryDisplayMode = ref('pie')
+const areaDisplayMode = ref('bar')
+const engineDisplayMode = ref('bar')
+const aiDisplayMode = ref('bar')
+// 日期快捷按钮：与趋势分析（filterBar）保持一致
+const dateShortcuts = [
+  {
+    text: '近一周',
+    value() {
+      const end = new Date()
+      const start = new Date()
+      start.setTime(start.getTime() - 3600 * 1000 * 24 * 7)
+      return [start, end]
+    },
+  },
+  {
+    text: '近一个月',
+    value() {
+      const end = new Date()
+      const start = new Date()
+      start.setTime(start.getTime() - 3600 * 1000 * 24 * 30)
+      return [start, end]
+    },
+  },
+  {
+    text: '近三个月',
+    value() {
+      const end = new Date()
+      const start = new Date()
+      start.setTime(start.getTime() - 3600 * 1000 * 24 * 90)
+      return [start, end]
+    },
+  },
+  {
+    text: '近六个月',
+    value() {
+      const end = new Date()
+      const start = new Date()
+      start.setTime(start.getTime() - 3600 * 1000 * 24 * 180)
+      return [start, end]
+    },
+  },
+  {
+    text: '近一年',
+    value() {
+      const end = new Date()
+      const start = new Date()
+      start.setTime(start.getTime() - 3600 * 1000 * 24 * 365)
+      return [start, end]
+    },
+  },
+]
+const filterBarParams = reactive({
+  startTime: '',
+  endTime: '',
+})
+const overviewRows = ref<OverviewRow[]>([])
+const categoryList = ref<CategoryRow[]>([])
+const categoryTotalIpCount = ref(0)
+const areaList = ref<AreaRow[]>([])
+const engineSummaryList = ref<EngineSummaryRow[]>([])
+// 引擎抓取页面
+const enginePageList = ref<EnginePageRow[]>([])
+const enginePageTotal = ref(0)
+const enginePageNum = ref(1)
+const enginePageSize = ref(5)
+const engineFilter = ref('')
+const urlKeyword = ref('')
+const engineSortField = ref('')
+const engineSortOrder = ref('desc')
+const aiSummaryList = ref<AiSummaryRow[]>([])
+const aiPageList = ref<AiPageRow[]>([])
+const aiPageTotal = ref(0)
+const aiPageNum = ref(1)
+const aiPageSize = ref(5)
+const aiSourceFilter = ref('')
+const aiUrlKeyword = ref('')
+const aiSortField = ref('')
+const aiSortOrder = ref('desc')
+// 机器人IP明细
+const ipDetailList = ref<IpDetailRow[]>([])
+const ipDetailTotal = ref(0)
+const ipPageNum = ref(1)
+const ipPageSize = ref(10)
+const categoryFilter = ref('')
+const ipKeyword = ref('')
+const regionFilter = ref('')
+const hitReasonFilter = ref('')
+const ipRegions = ref<string[]>([])
+const ipSortField = ref('')
+const ipSortOrder = ref('desc')
+
+const categoryChart = ref<HTMLElement | null>(null)
+const barChart = ref<HTMLElement | null>(null)
+const engineChart = ref<HTMLElement | null>(null)
+const aiChart = ref<HTMLElement | null>(null)
+const charts: Record<ChartKey, ChartInstance | null> = {
+  categoryChart: null,
+  barChart: null,
+  engineChart: null,
+  aiChart: null,
+}
+
+const botRow = computed(() => overviewRows.value[0] ?? EMPTY_OVERVIEW)
+const humanRow = computed(() => overviewRows.value[1] ?? EMPTY_OVERVIEW)
+const commonParams = computed<DayQuery>(() => {
+  // bot 聚合表按天统计，时间边界不做周/月扩展
+  return {
+    projectName: trackingStore.projectName,
+    startTime: filterBarParams.startTime,
+    endTime: filterBarParams.endTime,
+    timeType: 'day',
+  }
+})
+// 命中原因下拉选项
+const reasonOptions = computed(() => REASON_OPTIONS)
+const engineOptions = computed(() =>
+  engineSummaryList.value.map((item) => ({
+    engine: item.engine,
+    engineName: engineLabel(item.engine, item.engineName),
+  })),
+)
+const categoryOptions = computed(() =>
+  categoryList.value.map((item) => ({
+    botCategory: item.botCategory,
+    categoryName: categoryLabel(item.botCategory, item.categoryName),
+  })),
+)
+const aiSourceOptions = computed(() =>
+  aiSummaryList.value.map((item) => ({
+    source: item.source,
+    sourceName: aiLabel(item.source, item.sourceName),
+  })),
+)
+// 地域列表数据：国内按省份、海外按国家汇总，按 IP 数降序，占比以全部地域为分母
+const areaRegionItems = computed(() => {
+  const inChina = areaList.value
+    .filter((x) => x.region === '国内')
+    .map((x) => ({ name: x.province, ipCount: x.ipCount, isChina: true, rateText: '' }))
+  const overseasMap: Record<string, AreaRegionItem> = {}
+  areaList.value
+    .filter((x) => x.region === '海外')
+    .forEach((x) => {
+      const countryName = COUNTRY_CODE_NAMES[x.country] || x.country
+      const bucket = overseasMap[countryName]
+      if (!bucket) {
+        overseasMap[countryName] = { name: countryName, ipCount: 0, isChina: false, rateText: '' }
+      }
+      const target = overseasMap[countryName]
+      if (target) target.ipCount += x.ipCount
+    })
+  const items = inChina.concat(Object.values(overseasMap)).sort((a, b) => b.ipCount - a.ipCount)
+  const total = items.reduce((s, x) => s + x.ipCount, 0)
+  items.forEach((x) => {
+    x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + '%' : '0.00%'
+  })
+  return items
+})
+// 分类列表数据：按 IP 数降序（接口已按 ip_count desc 返回），占比直接用接口的 ipRatio（两位小数）
+const categoryTableItems = computed(() =>
+  categoryList.value.map((x) => ({
+    botCategory: x.botCategory,
+    categoryName: categoryLabel(x.botCategory, x.categoryName),
+    ipCount: x.ipCount,
+    rateText: (x.ipRatio || 0) + '%',
+  })),
+)
+// 搜索引擎汇总列表：按 IP 数降序 + 占比
+const engineTableItems = computed(() => {
+  const items: EngineTableItem[] = engineSummaryList.value
+    .map((x) => ({
+      engineName: engineLabel(x.engine, x.engineName),
+      pageCount: x.pageCount,
+      ipCount: x.ipCount,
+      rateText: '',
+    }))
+    .sort((a, b) => b.ipCount - a.ipCount)
+  const total = items.reduce((s2, x) => s2 + x.ipCount, 0)
+  items.forEach((x) => {
+    x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + '%' : '0.00%'
+  })
+  return items
+})
+// AI爬虫汇总列表：按 IP 数降序 + 占比
+const aiTableItems = computed(() => {
+  const items: AiTableItem[] = aiSummaryList.value
+    .map((x) => ({
+      sourceName: aiLabel(x.source, x.sourceName),
+      pageCount: x.pageCount,
+      ipCount: x.ipCount,
+      rateText: '',
+    }))
+    .sort((a, b) => b.ipCount - a.ipCount)
+  const total = items.reduce((s2, x) => s2 + x.ipCount, 0)
+  items.forEach((x) => {
+    x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + '%' : '0.00%'
+  })
+  return items
+})
+
+function categoryLabel(code: string, name?: string) {
+  return name || CATEGORY_NAMES[code] || code
+}
+
+function engineLabel(key: string, name?: string) {
+  return name || ENGINE_NAMES[key] || key
+}
+
+function aiSourceName(key: string) {
+  return AI_SOURCE_NAMES[key] || key
+}
+
+function aiLabel(key: string, name?: string) {
+  return name || aiSourceName(key)
+}
+
+function asParams(query: DayQuery, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { ...query, ...extra }
+}
+
+function fmt(d: Date) {
+  const p2 = (n: number) => (n < 10 ? '0' + n : '' + n)
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate())
+}
+
+function applyRange(start: string, end: string) {
+  filterBarParams.startTime = start
+  filterBarParams.endTime = end
+  dateRange.value = [start, end]
+}
+
+function handleTimeChange(val: string | number | boolean | undefined) {
+  const today = fmt(new Date())
+  let start = today
+  if (val === 'week') {
+    const d = new Date()
+    start = fmt(new Date(d.getTime() - ((d.getDay() + 6) % 7) * 86400000))
+  } else if (val === 'month') {
+    const d = new Date()
+    start = fmt(new Date(d.getFullYear(), d.getMonth(), 1))
+  }
+  applyRange(start, today)
+}
+
+function handleDateChange(val: unknown) {
+  if (Array.isArray(val) && val.length === 2 && typeof val[0] === 'string' && typeof val[1] === 'string') {
+    applyRange(val[0], val[1])
+  }
+}
+
+// 地域展示：报表口径把解析不到的国家/省份写成 N/A，按级展示为「未知」（国家/省份两级）；筛选值保持原值
+function regionDisplay(raw: string) {
+  return String(raw || '')
+    .split(' ')
+    .map((part) => (part === 'N/A' ? '未知' : part))
+    .join(' ')
+}
+
+function formatDuration(seconds?: number) {
+  if (!seconds || seconds <= 0) {
+    return '--'
+  }
+  const total = Math.round(seconds)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s)
+}
+
+function averageRulesEvent(num?: number | null) {
+  return averageRules(num)
+}
+
+function formatTimeFun(val?: number) {
+  if (!val || val <= 0) {
+    return ''
+  }
+  return formatTime(Math.floor(val))
+}
+
+function tipList(raw: unknown): TipItem[] {
+  if (Array.isArray(raw)) return raw as TipItem[]
+  if (raw && typeof raw === 'object') return [raw as TipItem]
+  return []
+}
+
+// 空数据占位：与 pieMarker 空状态一致，居中提示"暂无数据"
+function setChartEmpty(chart: ChartInstance) {
+  chart.setOption(
+    {
+      title: {
+        text: '暂无数据',
+        left: 'center',
+        top: 'center',
+        textStyle: { color: '#999', fontSize: 14, fontWeight: 'normal' },
       },
-      overviewRows: [],
-      categoryList: [],
-      categoryTotalIpCount: 0,
-      areaList: [],
-      engineSummaryList: [],
-      // 引擎抓取页面
-      enginePageList: [],
-      enginePageTotal: 0,
-      enginePageNum: 1,
-      enginePageSize: 5,
-      engineFilter: "",
-      urlKeyword: "",
-      engineSortField: "",
-      engineSortOrder: "desc",
-      aiSummaryList: [],
-      aiPageList: [],
-      aiPageTotal: 0,
-      aiPageNum: 1,
-      aiPageSize: 5,
-      aiSourceFilter: "",
-      aiUrlKeyword: "",
-      aiSortField: "",
-      aiSortOrder: "desc",
-      // 机器人IP明细
-      ipDetailList: [],
-      ipDetailTotal: 0,
-      ipPageNum: 1,
-      ipPageSize: 10,
-      categoryFilter: "",
-      ipKeyword: "",
-      regionFilter: "",
-      hitReasonFilter: "",
-      ipRegions: [],
-      ipSortField: "",
-      ipSortOrder: "desc",
-      charts: {},
-    };
-  },
-  computed: {
-    projectName() {
-      return useTrackingStore().projectName;
+      series: [],
+      legend: {},
+      tooltip: { show: false },
     },
-    botRow() {
-      return this.overviewRows[0] || {};
-    },
-    humanRow() {
-      return this.overviewRows[1] || {};
-    },
-    commonParams() {
-      const { projectName } = this;
-      const params = Object.assign({ projectName }, this.filterBarParams);
-      // bot 聚合表按天统计，时间边界不做周/月扩展
-      params.timeType = "day";
-      return params;
-    },
-    // 命中原因下拉选项
-    reasonOptions() {
-      return REASON_OPTIONS;
-    },
-    engineOptions() {
-      return this.engineSummaryList.map((item) => ({
-        engine: item.engine,
-        engineName: item.engineName,
-      }));
-    },
-    categoryOptions() {
-      return this.categoryList.map((item) => ({
-        botCategory: item.botCategory,
-        categoryName: item.categoryName,
-      }));
-    },
-    aiSourceOptions() {
-      return this.aiSummaryList.map((item) => ({
-        source: item.source,
-        sourceName: item.sourceName,
-      }));
-    },
-    // 地域列表数据：国内按省份、海外按国家汇总，按 IP 数降序，占比以全部地域为分母
-    areaRegionItems() {
-      const inChina = this.areaList
-        .filter((x) => x.region === "国内")
-        .map((x) => ({ name: x.province, ipCount: x.ipCount, isChina: true }));
-      const overseasMap = {};
-      this.areaList
-        .filter((x) => x.region === "海外")
-        .forEach((x) => {
-          const countryName = COUNTRY_CODE_NAMES[x.country] || x.country;
-          if (!overseasMap[countryName]) {
-            overseasMap[countryName] = { name: countryName, ipCount: 0, isChina: false };
-          }
-          overseasMap[countryName].ipCount += x.ipCount;
-        });
-      const items = inChina
-        .concat(Object.values(overseasMap))
-        .sort((a, b) => b.ipCount - a.ipCount);
-      const total = items.reduce((s, x) => s + x.ipCount, 0);
-      items.forEach((x) => {
-        x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + "%" : "0.00%";
-      });
-      return items;
-    },
-    // 分类列表数据：按 IP 数降序（接口已按 ip_count desc 返回），占比直接用接口的 ipRatio（两位小数）
-    categoryTableItems() {
-      return this.categoryList.map((x) => ({
-        botCategory: x.botCategory,
-        categoryName: x.categoryName,
-        ipCount: x.ipCount,
-        rateText: (x.ipRatio || 0) + "%",
-      }));
-    },
-    // 搜索引擎汇总列表：按 IP 数降序 + 占比
-    engineTableItems() {
-      const items = this.engineSummaryList
-        .map((x) => ({ engineName: x.engineName, pageCount: x.pageCount, ipCount: x.ipCount }))
-        .sort((a, b) => b.ipCount - a.ipCount);
-      const total = items.reduce((s2, x) => s2 + x.ipCount, 0);
-      items.forEach((x) => {
-        x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + "%" : "0.00%";
-      });
-      return items;
-    },
-    // AI爬虫汇总列表：按 IP 数降序 + 占比
-    aiTableItems() {
-      const items = this.aiSummaryList
-        .map((x) => ({ sourceName: x.sourceName, pageCount: x.pageCount, ipCount: x.ipCount }))
-        .sort((a, b) => b.ipCount - a.ipCount);
-      const total = items.reduce((s2, x) => s2 + x.ipCount, 0);
-      items.forEach((x) => {
-        x.rateText = total > 0 ? ((x.ipCount * 100.0) / total).toFixed(2) + "%" : "0.00%";
-      });
-      return items;
-    },
-  },
-  watch: {
-    areaDisplayMode(val) {
-      // 切换显示方式时容器尺寸可能变化，触发一次 resize
-      this.$nextTick(() => {
-        if (val === "bar" && this.charts.barChart) {
-          this.charts.barChart.resize();
-        }
-      });
-    },
-    categoryDisplayMode(val) {
-      if (val === "pie" && this.charts.categoryChart) {
-        this.$nextTick(() => this.charts.categoryChart.resize());
-      }
-    },
-    engineDisplayMode(val) {
-      if (val === "bar" && this.charts.engineChart) {
-        this.$nextTick(() => this.charts.engineChart.resize());
-      }
-    },
-    aiDisplayMode(val) {
-      if (val === "bar" && this.charts.aiChart) {
-        this.$nextTick(() => this.charts.aiChart.resize());
-      }
-    },
-    commonParams(val) {
-      this.fetchOverview(val);
-      this.fetchCategory(val);
-      this.fetchArea(val);
-      this.fetchEngineSummary(val);
-      this.fetchAiSummary(val);
-      this.enginePageNum = 1;
-      this.fetchEnginePages(Object.assign({}, val));
-      this.aiPageNum = 1;
-      this.fetchAiPages(Object.assign({}, val));
-      this.ipPageNum = 1;
-      this.fetchIpDetail(Object.assign({}, val));
-    },
-  },
-  created() {
-    const today = this.fmt(new Date());
-    this.applyRange(today, today);
-  },
-  mounted() {
-    this._onResize = () => {
-      Object.keys(this.charts).forEach((key) => {
-        if (this.charts[key]) {
-          this.charts[key].resize();
-        }
-      });
-    };
-    window.addEventListener("resize", this._onResize);
-    this.$nextTick(() => {
-      this.initCharts();
-      // 筛选栏（子组件）先于本组件挂载即触发查询，数据可能先于图表就绪，补渲染一次
-      this.renderCategoryChart();
-      this.renderAreaChart();
-      this.renderEngineChart();
-      this.renderAiSummaryChart();
-    });
-  },
-  beforeDestroy() {
-    if (this._onResize) {
-      window.removeEventListener("resize", this._onResize);
+    { notMerge: true },
+  )
+}
+
+function initCharts() {
+  const mounts: Array<[ChartKey, HTMLElement | null]> = [
+    ['categoryChart', categoryChart.value],
+    ['barChart', barChart.value],
+    ['engineChart', engineChart.value],
+    ['aiChart', aiChart.value],
+  ]
+  mounts.forEach(([key, el]) => {
+    if (el) charts[key] = echarts.init(el)
+  })
+}
+
+function metricRow(name: string, data?: Partial<OverviewRow>): OverviewRow {
+  return {
+    name,
+    pv: data?.pv || 0,
+    visitCount: data?.visitCount || 0,
+    uv: data?.uv || 0,
+    ipCount: data?.ipCount || 0,
+    avgPv: data?.avgPv || 0,
+    avgVisitTime: data?.avgVisitTime || 0,
+  }
+}
+
+function fetchOverview(params: DayQuery) {
+  getBotOverviewApi(asParams(params)).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<never>
+      overviewRows.value = [metricRow('机器人', data.bot), metricRow('真人', data.human)]
     }
-    Object.keys(this.charts).forEach((key) => {
-      if (this.charts[key]) {
-        this.charts[key].dispose();
-        this.charts[key] = null;
-      }
-    });
-  },
-  methods: {
-    fmt(d) {
-      const p2 = (n) => (n < 10 ? "0" + n : "" + n);
-      return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
-    },
-    applyRange(start, end) {
-      this.filterBarParams.startTime = start;
-      this.filterBarParams.endTime = end;
-      this.dateRange = [start, end];
-    },
-    handleTimeChange(val) {
-      const today = this.fmt(new Date());
-      let start = today;
-      if (val === "week") {
-        const d = new Date();
-        start = this.fmt(new Date(d.getTime() - ((d.getDay() + 6) % 7) * 86400000));
-      } else if (val === "month") {
-        const d = new Date();
-        start = this.fmt(new Date(d.getFullYear(), d.getMonth(), 1));
-      }
-      this.applyRange(start, today);
-    },
-    handleDateChange(val) {
-      if (val && val.length === 2) {
-        this.applyRange(val[0], val[1]);
-      }
-    },
-    // 地域展示：报表口径把解析不到的国家/省份写成 N/A，按级展示为「未知」（国家/省份两级）；筛选值保持原值
-    regionDisplay(raw) {
-      return String(raw || "")
-        .split(" ")
-        .map((part) => (part === "N/A" ? "未知" : part))
-        .join(" ");
-    },
-    formatDuration(seconds) {
-      if (!seconds || seconds <= 0) {
-        return "--";
-      }
-      const total = Math.round(seconds);
-      const m = Math.floor(total / 60);
-      const s = total % 60;
-      return (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
-    },
-    averageRulesEvent(num) {
-      return averageRules(num);
-    },
-    formatTimeFun(val) {
-      if (!val || val <= 0) {
-        return "";
-      }
-      return formatTime(Math.floor(val));
-    },
-    // 空数据占位：与 pieMarker 空状态一致，居中提示"暂无数据"
-    setChartEmpty(chart) {
-      chart.setOption(
+  })
+}
+
+function fetchCategory(params: DayQuery) {
+  getBotCategoryApi(asParams(params)).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<CategoryRow>
+      categoryList.value = data.list || []
+      categoryTotalIpCount.value = data.totalIpCount || 0
+      renderCategoryChart()
+    }
+  })
+}
+
+function renderCategoryChart() {
+  const chart = charts.categoryChart
+  if (!chart) {
+    return
+  }
+  if (!categoryList.value.length || !categoryTotalIpCount.value) {
+    setChartEmpty(chart)
+    return
+  }
+  const list = categoryList.value
+  chart.setOption(
+    {
+      tooltip: {
+        trigger: 'item',
+        confine: true,
+        formatter: (raw: unknown) => {
+          const p = tipList(raw)[0]
+          const percent = typeof p?.percent === 'number' ? p.percent.toFixed(2) : '0.00'
+          return (p?.name || '') + '<br/>请求IP数: ' + String(p?.value ?? '') + '<br/>占比: ' + percent + '%'
+        },
+      },
+      legend: { bottom: 0, icon: 'circle', itemWidth: 10, itemHeight: 10 },
+      title: {
+        text: String(categoryTotalIpCount.value),
+        subtext: '机器人请求IP数',
+        left: 'center',
+        top: '42%',
+        textStyle: { fontSize: 22, color: '#303133' },
+        subtextStyle: { fontSize: 12, color: '#909399' },
+      },
+      series: [
         {
-          title: {
-            text: "暂无数据",
-            left: "center",
-            top: "center",
-            textStyle: { color: "#999", fontSize: 14, fontWeight: "normal" },
-          },
-          series: [],
-          legend: {},
-          tooltip: { show: false },
+          name: '机器人分类',
+          type: 'pie',
+          radius: ['48%', '70%'],
+          center: ['50%', '46%'],
+          avoidLabelOverlap: true,
+          label: { formatter: '{b} {d}%', fontSize: 12 },
+          data: list.map((item, index) => ({
+            name: categoryLabel(item.botCategory, item.categoryName),
+            value: item.ipCount,
+            itemStyle: { color: PIE_COLORS[index % PIE_COLORS.length] },
+          })),
         },
-        { notMerge: true }
-      );
+      ],
     },
-    initCharts() {
-      const refs = ["categoryChart", "barChart", "engineChart", "aiChart"];
-      refs.forEach((ref) => {
-        if (this.$refs[ref]) {
-          this.charts[ref] = echarts.init(this.$refs[ref]);
-        }
-      });
-    },
-    fetchOverview(params) {
-      getBotOverviewApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          const bot = res.data.bot || {};
-          const human = res.data.human || {};
-          const row = (name, data) => ({
-            name,
-            pv: data.pv || 0,
-            visitCount: data.visitCount || 0,
-            uv: data.uv || 0,
-            ipCount: data.ipCount || 0,
-            avgPv: data.avgPv || 0,
-            avgVisitTime: data.avgVisitTime || 0,
-          });
-          this.overviewRows = [row("机器人", bot), row("真人", human)];
-        }
-      });
-    },
-    fetchCategory(params) {
-      getBotCategoryApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.categoryList = res.data.list || [];
-          this.categoryTotalIpCount = res.data.totalIpCount || 0;
-          this.renderCategoryChart();
-        }
-      });
-    },
-    renderCategoryChart() {
-      const chart = this.charts.categoryChart;
-      if (!chart) {
-        return;
+    true,
+  )
+}
+
+function fetchArea(params: DayQuery) {
+  getBotAreaApi(asParams(params)).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<AreaRow>
+      const list = data.list || []
+      const inChina = list.filter((x) => x.region === '国内')
+      const overseas = list.filter((x) => x.region === '海外')
+      inChina.sort((a, b) => b.ipCount - a.ipCount)
+      overseas.sort((a, b) => b.ipCount - a.ipCount)
+      areaList.value = inChina.concat(overseas)
+      renderAreaBarChart()
+    }
+  })
+}
+
+function renderAreaBarChart() {
+  const chart = charts.barChart
+  if (!chart) {
+    return
+  }
+  if (!areaList.value.length) {
+    setChartEmpty(chart)
+    return
+  }
+  // 国内按省份展示，海外按国家汇总展示
+  const inChina = areaList.value
+    .filter((x) => x.region === '国内')
+    .sort((a, b) => b.ipCount - a.ipCount)
+    .map((x) => ({ name: x.province, ipCount: x.ipCount, pv: x.pv, visitCount: x.visitCount }))
+  const overseasMap: Record<string, { name: string; ipCount: number; pv: number; visitCount: number }> = {}
+  areaList.value
+    .filter((x) => x.region === '海外')
+    .forEach((x) => {
+      const countryName = COUNTRY_CODE_NAMES[x.country] || x.country
+      const bucket = overseasMap[countryName]
+      if (!bucket) {
+        overseasMap[countryName] = { name: countryName, ipCount: 0, pv: 0, visitCount: 0 }
       }
-      if (!this.categoryList.length || !this.categoryTotalIpCount) {
-        this.setChartEmpty(chart);
-        return;
+      const target = overseasMap[countryName]
+      if (target) {
+        target.ipCount += x.ipCount
+        target.pv += x.pv
+        target.visitCount += x.visitCount
       }
-      const list = this.categoryList;
-      const option = {
-        tooltip: {
-          trigger: "item",
-          confine: true,
-          formatter: (p) =>
-            p.name + "<br/>请求IP数: " + p.value + "<br/>占比: " + p.percent.toFixed(2) + "%",
+    })
+  const overseasItems = Object.values(overseasMap).sort((a, b) => b.ipCount - a.ipCount)
+  // 类目过多时标签互相重叠，各取 IP 数 Top10 展示（精确数值见机器人IP明细）
+  const chartItems = inChina.slice(0, 10).concat(overseasItems.slice(0, 10))
+  const names = chartItems.map((x) => x.name)
+  chart.setOption(
+    {
+      tooltip: { trigger: 'axis', confine: true },
+      legend: { bottom: 0, icon: 'circle', itemWidth: 10, itemHeight: 10 },
+      grid: { left: 50, right: 16, top: 20, bottom: 56 },
+      xAxis: { type: 'category', data: names, axisLabel: { interval: 0, rotate: 40, fontSize: 11 } },
+      yAxis: { type: 'value' },
+      series: [
+        {
+          name: '机器人IP数',
+          type: 'bar',
+          barMaxWidth: 18,
+          itemStyle: { color: '#85DEC8' },
+          data: chartItems.map((x) => x.ipCount),
         },
-        legend: { bottom: 0, icon: "circle", itemWidth: 10, itemHeight: 10 },
-        title: {
-          text: String(this.categoryTotalIpCount),
-          subtext: "机器人请求IP数",
-          left: "center",
-          top: "42%",
-          textStyle: { fontSize: 22, color: "#303133" },
-          subtextStyle: { fontSize: 12, color: "#909399" },
+        {
+          name: '访问次数',
+          type: 'bar',
+          barMaxWidth: 18,
+          itemStyle: { color: '#C4EBAD' },
+          data: chartItems.map((x) => x.visitCount),
         },
-        series: [
-          {
-            name: "机器人分类",
-            type: "pie",
-            radius: ["48%", "70%"],
-            center: ["50%", "46%"],
-            avoidLabelOverlap: true,
-            label: { formatter: "{b} {d}%", fontSize: 12 },
-            data: list.map((item, index) => ({
-              name: item.categoryName,
-              value: item.ipCount,
-              itemStyle: { color: PIE_COLORS[index % PIE_COLORS.length] },
-            })),
-          },
-        ],
-      };
-      chart.setOption(option, true);
+      ],
     },
-    fetchArea(params) {
-      getBotAreaApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          const list = res.data.list || [];
-          const inChina = list.filter((x) => x.region === "国内");
-          const overseas = list.filter((x) => x.region === "海外");
-          inChina.sort((a, b) => b.ipCount - a.ipCount);
-          overseas.sort((a, b) => b.ipCount - a.ipCount);
-          this.areaList = inChina.concat(overseas);
-          this.renderAreaBarChart();
-        }
-      });
-    },
-    renderAreaBarChart() {
-      const chart = this.charts.barChart;
-      if (!chart) {
-        return;
-      }
-      if (!this.areaList.length) {
-        this.setChartEmpty(chart);
-        return;
-      }
-      // 国内按省份展示，海外按国家汇总展示
-      const inChina = this.areaList
-        .filter((x) => x.region === "国内")
-        .sort((a, b) => b.ipCount - a.ipCount)
-        .map((x) => ({ name: x.province, ipCount: x.ipCount, pv: x.pv, visitCount: x.visitCount }));
-      const overseasMap = {};
-      this.areaList
-        .filter((x) => x.region === "海外")
-        .forEach((x) => {
-          const countryName = COUNTRY_CODE_NAMES[x.country] || x.country;
-          if (!overseasMap[countryName]) {
-            overseasMap[countryName] = { name: countryName, ipCount: 0, pv: 0, visitCount: 0 };
-          }
-          overseasMap[countryName].ipCount += x.ipCount;
-          overseasMap[countryName].pv += x.pv;
-          overseasMap[countryName].visitCount += x.visitCount;
-        });
-      const overseasItems = Object.values(overseasMap).sort((a, b) => b.ipCount - a.ipCount);
-      // 类目过多时标签互相重叠，各取 IP 数 Top10 展示（精确数值见机器人IP明细）
-      const chartItems = inChina.slice(0, 10).concat(overseasItems.slice(0, 10));
-      const names = chartItems.map((x) => x.name);
-      const option = {
-        tooltip: { trigger: "axis", confine: true },
-        legend: { bottom: 0, icon: "circle", itemWidth: 10, itemHeight: 10 },
-        grid: { left: 50, right: 16, top: 20, bottom: 56 },
-        xAxis: { type: "category", data: names, axisLabel: { interval: 0, rotate: 40, fontSize: 11 } },
-        yAxis: { type: "value" },
-        series: [
-          {
-            name: "机器人IP数",
-            type: "bar",
-            barMaxWidth: 18,
-            itemStyle: { color: "#85DEC8" },
-            data: chartItems.map((x) => x.ipCount),
-          },
-          {
-            name: "访问次数",
-            type: "bar",
-            barMaxWidth: 18,
-            itemStyle: { color: "#C4EBAD" },
-            data: chartItems.map((x) => x.visitCount),
-          },
-        ],
-      };
-      chart.setOption(option, true);
-    },
-    fetchEngineSummary(params) {
-      getBotEngineSummaryApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.engineSummaryList = res.data.list || [];
-          this.renderEngineChart();
-        }
-      });
-    },
-    renderEngineChart() {
-      const chart = this.charts.engineChart;
-      if (!chart) {
-        return;
-      }
-      if (!this.engineSummaryList.length) {
-        this.setChartEmpty(chart);
-        return;
-      }
-      const list = this.engineSummaryList;
-      const names = list.map((x) => x.engineName);
-      const option = {
-        tooltip: {
-          trigger: "axis",
-          confine: true,
-          formatter: (params) => {
-            const item = this.engineSummaryList[params[0].dataIndex] || {};
-            let html = item.engineName;
-            params.forEach((p) => {
-              html += "<br/>" + p.marker + p.seriesName + ": " + p.value;
-            });
-            return html;
+    true,
+  )
+}
+
+function fetchEngineSummary(params: DayQuery) {
+  getBotEngineSummaryApi(asParams(params)).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<EngineSummaryRow>
+      engineSummaryList.value = data.list || []
+      renderEngineChart()
+    }
+  })
+}
+
+function renderEngineChart() {
+  const chart = charts.engineChart
+  if (!chart) {
+    return
+  }
+  if (!engineSummaryList.value.length) {
+    setChartEmpty(chart)
+    return
+  }
+  const list = engineSummaryList.value
+  const names = list.map((x) => engineLabel(x.engine, x.engineName))
+  chart.setOption(
+    {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        formatter: (raw: unknown) => {
+          const params = tipList(raw)
+          const first = params[0]
+          const item = first == null ? undefined : list[first.dataIndex ?? -1]
+          let html = item?.engineName || (first ? engineLabel('', first.name) : '')
+          params.forEach((p) => {
+            html += '<br/>' + (p.marker || '') + (p.seriesName || '') + ': ' + String(p.value ?? '')
+          })
+          return html
+        },
+      },
+      legend: { bottom: 0, icon: 'circle', itemWidth: 10, itemHeight: 10 },
+      grid: { left: 10, right: 30, top: 20, bottom: 40, containLabel: true },
+      yAxis: {
+        type: 'category',
+        data: names,
+        inverse: true,
+        axisLabel: {
+          formatter: (v: string | number) => {
+            const text = String(v)
+            return text.length > 12 ? text.slice(0, 12) + '…' : text
           },
         },
-        legend: { bottom: 0, icon: "circle", itemWidth: 10, itemHeight: 10 },
-        grid: { left: 10, right: 30, top: 20, bottom: 40, containLabel: true },
-        yAxis: {
-          type: "category",
-          data: names,
-          inverse: true,
-          axisLabel: { formatter: (v) => (v.length > 12 ? v.slice(0, 12) + "…" : v) },
+      },
+      xAxis: { type: 'value' },
+      series: [
+        {
+          name: '抓取页面数',
+          type: 'bar',
+          barMaxWidth: 14,
+          itemStyle: { color: '#2C7BE5' },
+          data: list.map((x) => x.pageCount),
         },
-        xAxis: { type: "value" },
-        series: [
-          {
-            name: "抓取页面数",
-            type: "bar",
-            barMaxWidth: 14,
-            itemStyle: { color: "#2C7BE5" },
-            data: list.map((x) => x.pageCount),
-          },
-          {
-            name: "IP数",
-            type: "bar",
-            barMaxWidth: 14,
-            itemStyle: { color: "#5AB1EF" },
-            data: list.map((x) => x.ipCount),
-          },
-        ],
-      };
-      chart.setOption(option, true);
+        {
+          name: 'IP数',
+          type: 'bar',
+          barMaxWidth: 14,
+          itemStyle: { color: '#5AB1EF' },
+          data: list.map((x) => x.ipCount),
+        },
+      ],
     },
-    aiSourceName(key) {
-      return AI_SOURCE_NAMES[key] || key;
-    },
-    tagColor(name) {
-      let hash = 0;
-      for (let i = 0; i < name.length; i++) {
-        hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-      }
-      return TAG_PALETTE[hash % TAG_PALETTE.length];
-    },
-    fetchAiSummary(params) {
-      getAiCrawlerSummaryApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.aiSummaryList = res.data.list || [];
-          this.renderAiSummaryChart();
-        }
-      });
-    },
-    renderAiSummaryChart() {
-      const chart = this.charts.aiChart;
-      if (!chart) {
-        return;
-      }
-      if (!this.aiSummaryList.length) {
-        this.setChartEmpty(chart);
-        return;
-      }
-      const list = this.aiSummaryList;
-      const option = {
-        tooltip: {
-          trigger: "axis",
-          confine: true,
-          formatter: (params) => {
-            const item = this.aiSummaryList[params[0].dataIndex] || {};
-            let html = item.sourceName;
-            params.forEach((p) => {
-              html += "<br/>" + p.marker + p.seriesName + ": " + p.value;
-            });
-            return html;
+    true,
+  )
+}
+
+function tagColor(name: string) {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+  }
+  return TAG_PALETTE[hash % TAG_PALETTE.length] || TAG_PALETTE[0]
+}
+
+function fetchAiSummary(params: DayQuery) {
+  getAiCrawlerSummaryApi(asParams(params)).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<AiSummaryRow>
+      aiSummaryList.value = data.list || []
+      renderAiSummaryChart()
+    }
+  })
+}
+
+function renderAiSummaryChart() {
+  const chart = charts.aiChart
+  if (!chart) {
+    return
+  }
+  if (!aiSummaryList.value.length) {
+    setChartEmpty(chart)
+    return
+  }
+  const list = aiSummaryList.value
+  chart.setOption(
+    {
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        formatter: (raw: unknown) => {
+          const params = tipList(raw)
+          const first = params[0]
+          const item = first == null ? undefined : list[first.dataIndex ?? -1]
+          let html = item?.sourceName || (first?.name ? aiLabel('', first.name) : '')
+          params.forEach((p) => {
+            html += '<br/>' + (p.marker || '') + (p.seriesName || '') + ': ' + String(p.value ?? '')
+          })
+          return html
+        },
+      },
+      legend: { bottom: 0, icon: 'circle', itemWidth: 10, itemHeight: 10 },
+      grid: { left: 10, right: 30, top: 20, bottom: 40, containLabel: true },
+      yAxis: {
+        type: 'category',
+        data: list.map((x) => aiLabel(x.source, x.sourceName)),
+        inverse: true,
+        axisLabel: {
+          formatter: (v: string | number) => {
+            const text = String(v)
+            return text.length > 12 ? text.slice(0, 12) + '…' : text
           },
         },
-        legend: { bottom: 0, icon: "circle", itemWidth: 10, itemHeight: 10 },
-        grid: { left: 10, right: 30, top: 20, bottom: 40, containLabel: true },
-        yAxis: {
-          type: "category",
-          data: list.map((x) => x.sourceName),
-          inverse: true,
-          axisLabel: { formatter: (v) => (v.length > 12 ? v.slice(0, 12) + "…" : v) },
+      },
+      xAxis: { type: 'value' },
+      series: [
+        {
+          name: '抓取页面数',
+          type: 'bar',
+          barMaxWidth: 14,
+          itemStyle: { color: '#85DEC8' },
+          data: list.map((x) => x.pageCount),
         },
-        xAxis: { type: "value" },
-        series: [
-          {
-            name: "抓取页面数",
-            type: "bar",
-            barMaxWidth: 14,
-            itemStyle: { color: "#85DEC8" },
-            data: list.map((x) => x.pageCount),
-          },
-          {
-            name: "IP数",
-            type: "bar",
-            barMaxWidth: 14,
-            itemStyle: { color: "#C4EBAD" },
-            data: list.map((x) => x.ipCount),
-          },
-        ],
-      };
-      chart.setOption(option, true);
+        {
+          name: 'IP数',
+          type: 'bar',
+          barMaxWidth: 14,
+          itemStyle: { color: '#C4EBAD' },
+          data: list.map((x) => x.ipCount),
+        },
+      ],
     },
-    fetchAiPages(paramsOverride) {
-      const params = Object.assign({}, paramsOverride || this.commonParams, {
-        pageNum: this.aiPageNum,
-        pageSize: this.aiPageSize,
-        source: this.aiSourceFilter || "",
-        urlKeyword: this.aiUrlKeyword || "",
-        sortField: this.aiSortField || "",
-        sortOrder: this.aiSortOrder || "desc",
-      });
-      getAiCrawlerPagesApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.aiPageList = res.data.list || [];
-          this.aiPageTotal = res.data.total || 0;
-        }
-      });
-    },
-    fetchEnginePages(paramsOverride) {
-      const params = Object.assign({}, paramsOverride || this.commonParams, {
-        pageNum: this.enginePageNum,
-        pageSize: this.enginePageSize,
-        engine: this.engineFilter || "",
-        urlKeyword: this.urlKeyword || "",
-        sortField: this.engineSortField || "",
-        sortOrder: this.engineSortOrder || "desc",
-      });
-      getBotEnginePagesApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.enginePageList = res.data.list || [];
-          this.enginePageTotal = res.data.total || 0;
-        }
-      });
-    },
-    // 导出抓取页面清单：走后端下载接口（xlsx），数据超过 5000 条时后端拦截并返回错误提示
-    exportEnginePages() {
-      const params = Object.assign({}, this.commonParams, {
-        engine: this.engineFilter || "",
-        urlKeyword: this.urlKeyword || "",
-        sortField: this.engineSortField || "",
-        sortOrder: this.engineSortOrder || "desc",
-      });
-      exportEnginePageDetailApi(params).then((res) => {
-        this.handleExportResponse(res, "搜索引擎抓取页面");
-      });
-    },
-    exportAiPages() {
-      const params = Object.assign({}, this.commonParams, {
-        source: this.aiSourceFilter || "",
-        urlKeyword: this.aiUrlKeyword || "",
-        sortField: this.aiSortField || "",
-        sortOrder: this.aiSortOrder || "desc",
-      });
-      exportAiPageDetailApi(params).then((res) => {
-        this.handleExportResponse(res, "AI爬虫抓取页面");
-      });
-    },
-    exportBotIpDetail() {
-      const params = Object.assign({}, this.commonParams, {
-        botCategory: this.categoryFilter || "",
-        region: this.regionFilter || "",
-        hitReason: this.hitReasonFilter || "",
-        ipKeyword: this.ipKeyword || "",
-        sortField: this.ipSortField || "",
-        sortOrder: this.ipSortOrder || "desc",
-      });
-      exportBotIpDetailApi(params).then((res) => {
-        this.handleExportResponse(res, "机器人IP明细");
-      });
-    },
-    handleExportResponse(res, namePrefix) {
-      // 后端拦截（数据超 5000 条等）返回 JSON 错误，与文件 blob 区分处理
-      if (res.data && res.data.type && res.data.type.includes("json")) {
-        res.data.text().then((t) => {
-          let msg = "导出失败";
-          try {
-            msg = JSON.parse(t).msg || msg;
-          } catch (e) {
-            // 保留默认提示
-          }
-          ElMessage.error(msg);
-        });
-        return;
+    true,
+  )
+}
+
+function fetchAiPages(paramsOverride?: DayQuery) {
+  const params = asParams(paramsOverride ?? commonParams.value, {
+    pageNum: aiPageNum.value,
+    pageSize: aiPageSize.value,
+    source: aiSourceFilter.value || '',
+    urlKeyword: aiUrlKeyword.value || '',
+    sortField: aiSortField.value || '',
+    sortOrder: aiSortOrder.value || 'desc',
+  })
+  getAiCrawlerPagesApi(params).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<AiPageRow>
+      aiPageList.value = data.list || []
+      aiPageTotal.value = data.total || 0
+    }
+  })
+}
+
+function fetchEnginePages(paramsOverride?: DayQuery) {
+  const params = asParams(paramsOverride ?? commonParams.value, {
+    pageNum: enginePageNum.value,
+    pageSize: enginePageSize.value,
+    engine: engineFilter.value || '',
+    urlKeyword: urlKeyword.value || '',
+    sortField: engineSortField.value || '',
+    sortOrder: engineSortOrder.value || 'desc',
+  })
+  getBotEnginePagesApi(params).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<EnginePageRow>
+      enginePageList.value = data.list || []
+      enginePageTotal.value = data.total || 0
+    }
+  })
+}
+
+// 导出抓取页面清单：走后端下载接口（xlsx），数据超过 5000 条时后端拦截并返回错误提示
+function exportEnginePages() {
+  const params = asParams(commonParams.value, {
+    engine: engineFilter.value || '',
+    urlKeyword: urlKeyword.value || '',
+    sortField: engineSortField.value || '',
+    sortOrder: engineSortOrder.value || 'desc',
+  })
+  exportEnginePageDetailApi(params).then((res) => {
+    handleExportResponse(res as unknown as ExportBody, '搜索引擎抓取页面')
+  })
+}
+
+function exportAiPages() {
+  const params = asParams(commonParams.value, {
+    source: aiSourceFilter.value || '',
+    urlKeyword: aiUrlKeyword.value || '',
+    sortField: aiSortField.value || '',
+    sortOrder: aiSortOrder.value || 'desc',
+  })
+  exportAiPageDetailApi(params).then((res) => {
+    handleExportResponse(res as unknown as ExportBody, 'AI爬虫抓取页面')
+  })
+}
+
+function exportBotIpDetail() {
+  const params = asParams(commonParams.value, {
+    botCategory: categoryFilter.value || '',
+    region: regionFilter.value || '',
+    hitReason: hitReasonFilter.value || '',
+    ipKeyword: ipKeyword.value || '',
+    sortField: ipSortField.value || '',
+    sortOrder: ipSortOrder.value || 'desc',
+  })
+  exportBotIpDetailApi(params).then((res) => {
+    handleExportResponse(res as unknown as ExportBody, '机器人IP明细')
+  })
+}
+
+function handleExportResponse(res: ExportBody, namePrefix: string) {
+  // 后端拦截（数据超 5000 条等）返回 JSON 错误，与文件 blob 区分处理
+  if (res.data && res.data.type && res.data.type.includes('json')) {
+    res.data.text().then((t) => {
+      let msg = '导出失败'
+      try {
+        const parsed = JSON.parse(t) as { msg?: string }
+        msg = parsed.msg || msg
+      } catch {
+        // 保留默认提示
       }
-      blobDownloads(res.data, namePrefix + "_" + (this.dateRange[0] || "") + "_" + (this.dateRange[1] || "") + ".xlsx");
-    },
-    handleIpSizeChange(val) {
-      // 切换每页条数后回到第一页
-      this.ipPageSize = val;
-      this.ipPageNum = 1;
-      this.fetchIpDetail();
-    },
-    fetchIpDetail(paramsOverride) {
-      const params = Object.assign({}, paramsOverride || this.commonParams, {
-        pageNum: this.ipPageNum,
-        pageSize: this.ipPageSize,
-        botCategory: this.categoryFilter || "",
-        region: this.regionFilter || "",
-        hitReason: this.hitReasonFilter || "",
-        ipKeyword: this.ipKeyword || "",
-        sortField: this.ipSortField || "",
-        sortOrder: this.ipSortOrder || "desc",
-      });
-      getBotIpDetailApi(params).then((res) => {
-        if (res.code == 200 && res.data) {
-          this.ipDetailList = res.data.list || [];
-          this.ipDetailTotal = res.data.total || 0;
-          this.ipRegions = res.data.regions || [];
-        }
-      });
-    },
-    onEngineSortChange({ prop, order }) {
-      this.engineSortField = order ? prop : "";
-      this.engineSortOrder = order === "ascending" ? "asc" : "desc";
-      this.enginePageNum = 1;
-      this.fetchEnginePages();
-    },
-    onAiSortChange({ prop, order }) {
-      this.aiSortField = order ? prop : "";
-      this.aiSortOrder = order === "ascending" ? "asc" : "desc";
-      this.aiPageNum = 1;
-      this.fetchAiPages();
-    },
-    onIpSortChange({ prop, order }) {
-      this.ipSortField = order ? prop : "";
-      this.ipSortOrder = order === "ascending" ? "asc" : "desc";
-      this.ipPageNum = 1;
-      this.fetchIpDetail();
-    },
-  },
-};
+      ElMessage.error(msg)
+    })
+    return
+  }
+  blobDownloads(
+    res.data || '',
+    namePrefix + '_' + (dateRange.value[0] || '') + '_' + (dateRange.value[1] || '') + '.xlsx',
+  )
+}
+
+function handleIpSizeChange(val: number) {
+  // 切换每页条数后回到第一页
+  ipPageSize.value = val
+  ipPageNum.value = 1
+  fetchIpDetail()
+}
+
+function fetchIpDetail(paramsOverride?: DayQuery) {
+  const params = asParams(paramsOverride ?? commonParams.value, {
+    pageNum: ipPageNum.value,
+    pageSize: ipPageSize.value,
+    botCategory: categoryFilter.value || '',
+    region: regionFilter.value || '',
+    hitReason: hitReasonFilter.value || '',
+    ipKeyword: ipKeyword.value || '',
+    sortField: ipSortField.value || '',
+    sortOrder: ipSortOrder.value || 'desc',
+  })
+  getBotIpDetailApi(params).then((res) => {
+    if (res.code == 200 && res.data) {
+      const data = res.data as ListResp<IpDetailRow>
+      ipDetailList.value = data.list || []
+      ipDetailTotal.value = data.total || 0
+      ipRegions.value = data.regions || []
+    }
+  })
+}
+
+function onEngineSortChange(payload: SortChange) {
+  engineSortField.value = payload.order ? payload.prop || '' : ''
+  engineSortOrder.value = payload.order === 'ascending' ? 'asc' : 'desc'
+  enginePageNum.value = 1
+  fetchEnginePages()
+}
+
+function onAiSortChange(payload: SortChange) {
+  aiSortField.value = payload.order ? payload.prop || '' : ''
+  aiSortOrder.value = payload.order === 'ascending' ? 'asc' : 'desc'
+  aiPageNum.value = 1
+  fetchAiPages()
+}
+
+function onIpSortChange(payload: SortChange) {
+  ipSortField.value = payload.order ? payload.prop || '' : ''
+  ipSortOrder.value = payload.order === 'ascending' ? 'asc' : 'desc'
+  ipPageNum.value = 1
+  fetchIpDetail()
+}
+
+function onResize() {
+  ;(Object.keys(charts) as ChartKey[]).forEach((key) => {
+    charts[key]?.resize()
+  })
+}
+
+watch(areaDisplayMode, (val) => {
+  // 切换显示方式时容器尺寸可能变化，触发一次 resize
+  nextTick(() => {
+    if (val === 'bar' && charts.barChart) {
+      charts.barChart.resize()
+    }
+  })
+})
+watch(categoryDisplayMode, (val) => {
+  if (val === 'pie' && charts.categoryChart) {
+    nextTick(() => charts.categoryChart?.resize())
+  }
+})
+watch(engineDisplayMode, (val) => {
+  if (val === 'bar' && charts.engineChart) {
+    nextTick(() => charts.engineChart?.resize())
+  }
+})
+watch(aiDisplayMode, (val) => {
+  if (val === 'bar' && charts.aiChart) {
+    nextTick(() => charts.aiChart?.resize())
+  }
+})
+watch(commonParams, (val) => {
+  fetchOverview(val)
+  fetchCategory(val)
+  fetchArea(val)
+  fetchEngineSummary(val)
+  fetchAiSummary(val)
+  enginePageNum.value = 1
+  fetchEnginePages({ ...val })
+  aiPageNum.value = 1
+  fetchAiPages({ ...val })
+  ipPageNum.value = 1
+  fetchIpDetail({ ...val })
+})
+
+onMounted(() => {
+  window.addEventListener('resize', onResize)
+  nextTick(() => {
+    initCharts()
+    // 筛选栏（子组件）先于本组件挂载即触发查询，数据可能先于图表就绪，补渲染一次
+    renderCategoryChart()
+    renderAreaBarChart()
+    renderEngineChart()
+    renderAiSummaryChart()
+  })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
+  ;(Object.keys(charts) as ChartKey[]).forEach((key) => {
+    if (charts[key]) {
+      charts[key]?.dispose()
+      charts[key] = null
+    }
+  })
+})
+
+const today = fmt(new Date())
+applyRange(today, today)
 </script>
 
 <style lang="scss" scoped>
