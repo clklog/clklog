@@ -4,7 +4,7 @@
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
 | **代码版本号**   | v1.6.0    |
-| **版本发布时间** | 2026-12-14 |
+| **版本发布时间** | 待定 |
 | **升级前版本号** | v1.5.0    |
 
 本文是升级操作步骤。v1.6.0 具体改了哪些内容，请参阅[版本变更说明](change.md)。
@@ -27,7 +27,10 @@
 >
 > ⚠️ 5. **标准模式升级后，Flink 作业会尝试从 v1.5.0 的 checkpoint 恢复。** `LogBean` 增加了流量判定字段，恢复失败时请按第 5.1 节处理。
 
-MySQL 结构无变更，不要重跑 `mysql_clklog.sql`。ClickHouse 的新表由新版本 `clklog-init` 在启动时执行 `scripts/init.sql` 创建，语句带 `IF NOT EXISTS`，不会删除已有数据。
+MySQL 结构无变更，不要重跑 `mysql_clklog.sql`。
+
+- **Docker 部署**：新表由新版本 `clklog-init` 镜像在启动时执行其中的 `scripts/init.sql` 创建。语句带 `IF NOT EXISTS`，不会删除已有数据。镜像里的脚本是完整安装脚本，升级时不用再从文档目录拷贝。
+- **源码部署**：`clklog-init/scripts` 只给全新安装使用。升级请使用 [scripts](scripts/) 里的增量脚本，不要用全新安装的 `init.sql` 覆盖现有脚本目录。
 
 ## 升级流程总览
 
@@ -219,9 +222,19 @@ image: registry.cn-shanghai.aliyuncs.com/clklog/redis:7.0
 
    编译方式与[应用部署](../docs/deployment.md)第 1.3、1.4 节相同。标准模式仍要在编译机上执行 `clklog-processing/scripts/flatten_mr_jar.py` 展平 jar。服务器上不编译。
 
-2. **先升级初始化服务并建表**
-   - 用发布包中的 `init/scripts` **整目录覆盖** 服务器 `clklog-init` 工作目录下的 `scripts`。其中必须包含更新后的 `init.sql`，以及 `bot_overview_bydate.sql`、`bot_category_summary_bydate.sql`、`bot_area_bydate.sql`、`bot_engine_page_summary_bydate.sql`、`bot_engine_page_detail_bydate.sql`、`bot_ip_detail_bydate.sql`、`bot_ai_page_summary_bydate.sql`、`bot_ai_page_detail_bydate.sql`。
-   - `clklog-init` 的 jar 可以不换（Java 代码无变更）。程序从**工作目录**读取 `scripts`，只换 jar、不换 `scripts` 时，新表不会被创建。
+2. **先执行升级脚本并补上汇总 SQL**
+   - 仓库 `clklog/clklog-init/scripts` 和发布包里的 `init/scripts` 是**全新安装**用的完整脚本。升级时不要整目录覆盖服务器上的 `scripts`，也不要替换其中的 `init.sql`。
+   - 本次升级用到的脚本在 [scripts](scripts/)：
+     - `upgrade_v1.6.0.sql`：只建 `log_analysis_bot` 和 8 张 `bot_*` 汇总表。不迁移历史数据，不修改已有表。
+     - `bot_overview_bydate.sql`、`bot_category_summary_bydate.sql`、`bot_area_bydate.sql`、`bot_engine_page_summary_bydate.sql`、`bot_engine_page_detail_bydate.sql`、`bot_ip_detail_bydate.sql`、`bot_ai_page_summary_bydate.sql`、`bot_ai_page_detail_bydate.sql`：汇总计算，由 `clklog-init` 按分钟执行。
+   - 把上述 8 个 `bot_*.sql` 拷贝到服务器 `clklog-init` 工作目录的 `scripts/`。只增加这 8 个文件，保留原有脚本。
+   - 把 `upgrade_v1.6.0.sql` 中的 `${CLKLOG_LOG_DB}` 换成实际库名（默认 `clklog`）后执行：
+
+     ```bash
+     clickhouse-client -u CK_USER --password CK_PASSWORD --multiquery < upgrade_v1.6.0.sql
+     ```
+
+   - `clklog-init` 的 jar 可以不换（Java 代码无变更）。程序从**工作目录**读取 `scripts`。只换 jar、不放入这 8 个 sql 时，汇总任务不会计算。
    - 在服务器正在使用的 `application.yml` 里，给 `init.quartz` 追加下面 8 项（已有任务保持不动）：
 
      ```yaml
@@ -235,7 +248,7 @@ image: registry.cn-shanghai.aliyuncs.com/clklog/redis:7.0
      bot_ai_page_detail_bydate: '0 */1 * * * ?'
      ```
 
-   - 此时先不要启动新的 receiver 和 Flink。重启 `clklog-init`，确认 ClickHouse 中已有 `log_analysis_bot` 和上面的 `bot_*` 表。
+   - 此时先不要启动新的 receiver 和 Flink。建表脚本执行完成后重启 `clklog-init`，确认 ClickHouse 中已有 `log_analysis_bot` 和上面的 `bot_*` 表。
 
 3. **替换接收、查询和数据处理**
    - 替换 `clklog-api`、`clklog-receiver` 的 jar 后，用 JDK 17 重启。这两个服务的 `application.yml` 可以沿用。导出上限不写时默认为 5000 行；需要调整时增加 `clklog-api.export-max-rows`，或设置环境变量 `CLKLOG_BOT_EXPORT_MAXROWS`。
@@ -297,7 +310,7 @@ v1.5.0 的 checkpoint 与新的 `LogBean` 不兼容。处理方法见升级步�
 
 新表只统计升级之后写入 `log_analysis_bot` 的事件，历史流量不会补进去。请先确认有新的机器人请求入库，并等待一两分钟让汇总任务跑完。
 
-源码部署时，若 `application.yml` 没有追加 8 个 `bot_*` 任务，或工作目录里没有对应的 sql，汇总会一直为空。明细表 `log_analysis_bot` 有数据、汇总表没有数据时，就是这个原因。
+源码部署时，若 `application.yml` 没有追加 8 个 `bot_*` 任务，或工作目录里没有 [scripts](scripts/) 中对应的 `bot_*.sql`，汇总会一直为空。明细表 `log_analysis_bot` 有数据、汇总表没有数据时，就是这个原因。
 
 **升级后常规报表的新增流量变少**
 
@@ -317,7 +330,7 @@ v1.5.0 的 checkpoint 与新的 `LogBean` 不兼容。处理方法见升级步�
 
 **是否需要重跑 `mysql_clklog.sql`**：不需要。
 
-**是否需要手工执行一份升级 SQL**：正常不需要。v1.6.0 的 `clklog-init` 启动时会执行 `scripts/init.sql`。源码仓部署模板 README 里写的 `upgrade_ua_routing_v1.sql` 不在当前代码目录中，请以 `clklog-init/scripts/init.sql` 为准。
+**是否需要手工执行一份升级 SQL**：Docker 部署不需要。新版本 `clklog-init` 启动时会执行镜像内的 `scripts/init.sql`。源码部署需要执行 [scripts/upgrade_v1.6.0.sql](scripts/upgrade_v1.6.0.sql)，不要重跑完整的 `init.sql`，也不要重跑 `mysql_clklog.sql`。
 
 **从更早版本（v1.5.0 之前）跨版本升级**
 

@@ -4,7 +4,7 @@
 | :--------------- | :--------- |
 | **产品型号**     | 社区版   |
 | **代码版本号**   | v1.6.0    |
-| **版本发布时间** | 2026-12-14 |
+| **版本发布时间** | 待定 |
 | **升级前版本号** | v1.5.0    |
 
 ## 一、更新概要
@@ -48,7 +48,7 @@ v1.6.0 增加**机器人流量识别与机器人分析**。JDK、Flink、Nginx�
 | --- | --- |
 | Docker 快速模式 | 修改 `.env` 中的版本号，先启动 `clklog-init` 并确认新表已建好，再启动其余服务 |
 | Docker 标准模式 | 同上；另需关注 Flink 作业从 v1.5.0 checkpoint 恢复 |
-| 源码部署 | 替换 api、receiver、processing、前端；更新 `clklog-init` 工作目录中的 `scripts`，并在 `application.yml` 里追加 8 个机器人汇总任务 |
+| 源码部署 | 替换 api、receiver、processing、前端；执行 [scripts/upgrade_v1.6.0.sql](scripts/upgrade_v1.6.0.sql)，把同目录 8 个 `bot_*.sql` 放入 `clklog-init` 工作目录，并在 `application.yml` 里追加 8 个机器人汇总任务。不要用全新安装的 `init/scripts` 整目录覆盖 |
 
 升级步骤、注意事项和回滚方法，请参阅 **[升级操作手册](upgrade.md)**。
 
@@ -91,7 +91,8 @@ AI 规则先于搜索引擎，避免 `Applebot-Extended` 被算成普通 Applebo
 - 搜索引擎 / AI 的 IP 库为 Redis Hash，默认键 `ClkLog:Traffic:SearchEngineIpLibrary`。field 为 `引擎或厂商|cidr`，value 为 JSON，包含 `engine`、`cidr`、`source`、`verified_at`、`expires_at`、`library_version`。时间为毫秒时间戳，单 IP 写成 `/32` 或 `/128`。本版本不提供 DNS 验证，也不自动维护这个库。
 - 接收端默认约 60 秒刷新一次 IP 库（沿用旧的 `application.yml`、未写 `traffic.search-engine-ip-refresh-ms` 时为 10 分钟）。处理端固定每 60 秒刷新。识别单条事件时只读内存快照。
 - `clklog-api` 新增 `/bot/*` 查询，以及 `/download/exportEnginePageDetail`、`/download/exportAiPageDetail`、`/download/exportBotIpDetail`。单次导出行数默认 5000，可用环境变量 `CLKLOG_BOT_EXPORT_MAXROWS` 覆盖。
-- `clklog-init` 的 `scripts/init.sql` 增加建表语句（均为 `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`）。新增 8 个按分钟执行的汇总脚本。服务启动后会再执行一次 `init.sql`，因此升级后重启 `clklog-init` 即可建表，不会清空已有数据。
+- 全新安装仍使用 `clklog-init/scripts/init.sql`，其中已包含机器人建表语句（均为 `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`）和 8 个按分钟执行的汇总脚本。
+- 已有环境升级不要覆盖这份完整脚本。建表使用 [scripts/upgrade_v1.6.0.sql](scripts/upgrade_v1.6.0.sql)，汇总计算使用同目录下的 8 个 `bot_*.sql`。这些语句不迁移历史数据，也不会清空已有表。
 
 ### D. 前端
 
@@ -105,4 +106,4 @@ AI 规则先于搜索引擎，避免 `Applebot-Extended` 被算成普通 Applebo
 
 `clklog-manage` 源码无变更。
 
-源码仓 `deploy/compose-template/README.md` 补充了分流说明。其中提到的 `upgrade_ua_routing_v1.sql` 不在当前源码树中；实际建表语句在 `clklog/clklog-init/scripts/init.sql`，由 `clklog-init` 启动时执行。
+源码仓 `deploy/compose-template/README.md` 补充了分流说明。已有环境的建表脚本在 [scripts/upgrade_v1.6.0.sql](scripts/upgrade_v1.6.0.sql)。全新安装仍由 `clklog-init` 启动时执行 `clklog/clklog-init/scripts/init.sql`。

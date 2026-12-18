@@ -3,8 +3,8 @@
 ## UA 实时分流升级
 
 升级 receiver 或 processing 前，先在目标 ClickHouse 库执行
-`clklog/clklog-init/scripts/upgrade_ua_routing_v1.sql`，替换 `${CLKLOG_LOG_DB}` 为目标库名。
-脚本不迁移历史数据；新安装使用更新后的 `scripts/init.sql`。
+`docs/changes/scripts/upgrade_v1.6.0.sql`，替换 `${CLKLOG_LOG_DB}` 为目标库名。
+脚本不迁移历史数据。`clklog/clklog-init/scripts` 只给全新安装使用，不要用它覆盖已有环境。
 
 本版本默认将正常事件写入 `log_analysis`，机器人事件写入 `log_analysis_bot`。
 现有 `excludedUa` 命中后写机器人表，不再丢弃，也不进入常规统计。
